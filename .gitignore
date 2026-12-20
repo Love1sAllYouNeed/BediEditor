@@ -1,0 +1,22 @@
+# 构建产物
+build/
+bin/
+dist/
+.xmake/
+*.log
+xmake-requires.lock
+
+# 运行期数据（在源码目录调试时生成）
+logs/
+structures/
+snippets/
+
+# 发布包与本地缓存
+releases/
+*.zip
+tools/
+
+# 系统文件
+Thumbs.db
+desktop.ini
+.DS_Store

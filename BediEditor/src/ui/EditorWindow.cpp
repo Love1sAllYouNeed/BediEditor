@@ -1,0 +1,318 @@
+﻿#include "ui/EditorWindow.h"
+
+#include "helper/InputHandler.h"
+#include "ui/BiomePanel.h"
+#include "ui/BlockInspector.h"
+#include "ui/ChunkPanel.h"
+#include "ui/EntityInspector.h"
+#include "ui/MapView.h"
+#include "ui/PlayerPanel.h"
+#include "ui/StructurePanel.h"
+#include "world/ChunkOps.h"
+#include "world/WorldData.h"
+
+#include <imgui.h>
+
+namespace bedieditor {
+
+EditorWindow& EditorWindow::getInstance() {
+    static EditorWindow instance;
+    return instance;
+}
+
+void EditorWindow::setOpen(bool open) {
+    mOpen = open;
+    if (open) {
+        MapView::getInstance().resetView();
+    }
+}
+
+void EditorWindow::draw() {
+    // 检测开关状态转换：点 X 的那一帧 Begin 返回 true，下一帧才走 early-return，
+    // 所以恢复鼠标状态必须在这里做（否则 X 关闭后光标残留）。
+    static bool s_wasOpen = false;
+    if (mOpen != s_wasOpen) {
+        if (!mOpen) {
+            InputHandler::restoreMouseState();
+        }
+        s_wasOpen = mOpen;
+    }
+
+    if (!mOpen) return;
+
+    ImGui::SetNextWindowSize(ImVec2(760, 560), ImGuiCond_FirstUseEver);
+    bool visible = ImGui::Begin("BediEditor - 世界编辑器", &mOpen, ImGuiWindowFlags_MenuBar);
+
+    // 防崩溃：窗口不可见时跳过本帧内容（不访问游戏数据）
+    if (!visible) {
+        ImGui::End();
+        return;
+    }
+
+    if (ImGui::BeginMenuBar()) {
+        ImGui::TextUnformatted("BediEditor 1.0.1");
+        ImGui::EndMenuBar();
+    }
+
+    // 应用准星方块快照（与当前页签无关）
+    MapView::getInstance().applyCrosshairSnapshot();
+
+    // HSA / 群系修改后的「退出重进后生效」提示（跨页签一直显示，离开世界自动清空）
+    {
+        std::string const hint = ops::reloadHint();
+        if (!hint.empty()) {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.82f, 0.35f, 1.0f));
+            ImGui::TextUnformatted(("提示：" + hint).c_str());
+            ImGui::PopStyleColor();
+            ImGui::SameLine();
+            if (ImGui::SmallButton("已重进/已重载")) ops::clearReloadHint();
+            ImGui::Separator();
+        }
+    }
+
+    if (ImGui::BeginTabBar("BediEditorTabs")) {
+        if (ImGui::BeginTabItem("地图")) {
+            drawMapTab();
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("方块信息")) {
+            drawInspectorTab();
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("实体")) {
+            EntityInspector::getInstance().draw();
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("玩家")) {
+            PlayerPanel::getInstance().draw();
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("结构")) {
+            StructurePanel::getInstance().draw();
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("区块")) {
+            ChunkPanel::getInstance().draw();
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("群系")) {
+            BiomePanel::getInstance().draw();
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("关于")) {
+            drawAboutTab();
+            ImGui::EndTabItem();
+        }
+        ImGui::EndTabBar();
+    }
+
+    ImGui::End();
+}
+
+void EditorWindow::drawMapTab() {
+    MapView& map = MapView::getInstance();
+
+    bool follow = map.follow();
+    if (ImGui::Checkbox("跟随玩家", &follow)) map.setFollow(follow);
+    ImGui::SameLine();
+    if (ImGui::Button("回到玩家")) map.resetView();
+    ImGui::SameLine();
+    if (ImGui::Button("刷新地图")) map.requestFullRescan();
+    ImGui::SameLine();
+    if (ImGui::Button("准星方块")) map.selectCrosshairBlock();
+    ImGui::SameLine();
+    if (ImGui::Button("清除选区")) map.clearSelection();
+    ImGui::SameLine();
+    ImGui::Text("缩放: %.1f px/方块", map.zoom());
+
+    // 显示开关 + 选区模式 + 操作提示
+    {
+        bool grid = map.showGrid();
+        if (ImGui::Checkbox("网格", &grid)) map.setShowGrid(grid);
+        ImGui::SameLine();
+        bool coords = map.showCoords();
+        if (ImGui::Checkbox("坐标", &coords)) map.setShowCoords(coords);
+        ImGui::SameLine();
+        bool bio = map.showBiomeColors();
+        if (ImGui::Checkbox("群系着色", &bio)) map.setShowBiomeColors(bio);
+        ImGui::SameLine();
+        ImGui::TextDisabled("选区模式:");
+        auto modeBtn = [&](char const* label, MapView::SelMode m) {
+            ImGui::SameLine();
+            bool const active = map.selMode() == m;
+            if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.62f, 0.15f, 1.0f));
+            if (ImGui::Button(label)) map.setSelMode(m);
+            if (active) ImGui::PopStyleColor();
+        };
+        modeBtn("新建", MapView::SelMode::Replace);
+        modeBtn("加选", MapView::SelMode::Add);
+        modeBtn("减选", MapView::SelMode::Subtract);
+        ImGui::SameLine();
+        ImGui::TextDisabled("右键拖动框选（Shift 加选 / Alt 减选）· 右键点选方块 · 双击右键选整区块 · Ctrl+右键多点 · 左键拖动平移 · 滚轮缩放");
+    }
+
+    auto sel = map.selection();
+    char const* modeName = map.selMode() == MapView::SelMode::Add      ? "加选"
+                           : map.selMode() == MapView::SelMode::Subtract ? "减选"
+                                                                         : "新建";
+    if (sel.valid) {
+        int const blocks = map.selectionBlocks();
+        if (blocks >= 0) {
+            ImGui::Text("选区（%s）：%d 格   X %d .. %d   Z %d .. %d", modeName, blocks, sel.x1, sel.x2, sel.z1, sel.z2);
+        } else {
+            ImGui::Text("选区（%s）：X %d .. %d   Z %d .. %d（区域较大）", modeName, sel.x1, sel.x2, sel.z1, sel.z2);
+        }
+    } else {
+        ImGui::TextDisabled("尚未选区：右键拖动框选（当前模式「%s」，Shift 临时加选 / Alt 临时减选）；双击右键选整区块；Ctrl+右键逐个点多选（详见「关于」）。", modeName);
+    }
+
+    if (!world().inWorld) {
+        ImGui::TextWrapped("尚未进入世界。");
+        return;
+    }
+
+    ImVec2 avail = ImGui::GetContentRegionAvail();
+    ImVec2 size(avail.x, std::max(avail.y - 8.0f, 60.0f));
+    ImVec2 canvasMin = ImGui::GetCursorScreenPos();
+    // 用 InvisibleButton 捕获鼠标左键：左键拖拽平移地图时不会拖动整个窗口
+    ImGui::InvisibleButton("##mapCanvas", size, ImGuiButtonFlags_MouseButtonLeft);
+    ImVec2 canvasMax(canvasMin.x + size.x, canvasMin.y + size.y);
+    bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+
+    map.drawCanvas(canvasMin, canvasMax, hovered);
+}
+
+void EditorWindow::drawInspectorTab() {
+    BlockInspector::getInstance().draw();
+}
+
+void EditorWindow::drawAboutTab() {
+    ImGui::TextUnformatted("BediEditor 1.0.1");
+    ImGui::TextUnformatted("游戏内世界编辑器（LeviLamina Client），功能对齐 BedrockMap。");
+    ImGui::Separator();
+
+    if (ImGui::CollapsingHeader("数据源与线程模型", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::TextWrapped(
+            "地图 / 方块信息读客户端区块缓存（已加载区块）；方块实体、实体、玩家 NBT 与区块 / HSA / 结构操作读单人内嵌服务端的副本。"
+            "所有游戏数据都在游戏线程采集快照，UI 渲染线程只读快照；结构 / 区块 / HSA 的写操作在服务端线程分帧执行。"
+            "实体 / 玩家 / 结构 / 区块 / HSA 编辑仅支持单人世界（联机只读）。"
+        );
+    }
+
+    if (ImGui::CollapsingHeader("地图与选区", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::TextWrapped(
+            "地图为 2D 俯视：地表色 = 方块顶面贴图平均色（从资源包读取贴图、按 alpha 加权求平均，缓存按贴图路径）"
+            "× 群系染色（渲染器 tessellation tint；未就绪时回退制图地图色 getMapGrassColor 等）；"
+            "贴图缺失的方块回退到游戏制图地图色（getMapColor / mMapColor × 群系色 / 中性灰）；水用群系水色；"
+            "再叠加高度阴影（西北光源、树影）；玻璃 / 结构空位 / 屏障 / 传送门为透视方块，会看到下面一层；"
+            "低缩放显示区块坐标且按缩放自动稀疏，高缩放显示区块 / 方块网格，区块边界略微加粗；"
+            "鼠标悬停时左下角显示 (x, y, z)、群系、方块名。工具栏「网格 / 坐标 / 群系着色」可切换；"
+            "群系着色用草地染色显示各群系分布，便于检查群系修改结果。贴图首次加载每帧最多 8 张，新区域会逐帧补齐。"
+        );
+        ImGui::TextWrapped(
+            "鼠标：左键拖动 = 平移地图；滚轮 = 以鼠标为中心缩放；右键点方块 = 选中（黄框）；"
+            "右键双击 = 快速选中该方块所在整个区块（16×16）；Ctrl+右键 = 多点选择（橙色标记，用于批量加 HSA 刷怪点）。"
+        );
+        ImGui::TextWrapped(
+            "选区（PS 风格矩形选框工具）：工具栏「选区模式」= 新建（替换）/ 加选 / 减选；右键拖动即可框选，"
+            "拖动中按住 Shift 临时加选、按住 Alt 临时减选（优先级高于模式按钮）。"
+            "新建/加选用蓝色预览，减选用红色预览；拖拽中保留已提交选区的流动虚线；松开鼠标后只显示最终选区框——"
+            "PS 风格黑白流动虚线框（加粗），同时保留多个加/减矩形操作（按顺序生效，后减的挖掉先加的）。"
+            "结构导出/导入与区块 / HSA 使用选区外包框；群系修改使用精确的加 / 减选区。"
+        );
+    }
+
+    if (ImGui::CollapsingHeader("区块与 HSA（结构刷怪点）", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::TextWrapped(
+            "HSA（HardcodedSpawnArea，硬编码生成区域）是区块里记录结构刷怪范围的盒子，类型：1 下界要塞、2 沼泽小屋（女巫塔）、"
+            "3 海底神殿、5 掠夺者前哨站。数据保存在 LevelDB 区块键 57（0x39）：[count:i32] + count×[minX,minY,minZ,maxX,maxY,maxZ:i32 + type:u8]。"
+        );
+        ImGui::TextWrapped(
+            "1.21.10+ 游戏不再把 HSA 写进数据库（MCPE-182541），但「仍会读取数据库里的旧格式 HSA」用于结构刷怪——"
+            "实测 BedrockMap 写入的 61 个 HSA 只存 DB（区块内存 mSpawningAreas 为空）就能正常刷女巫。"
+            "所以本模组只写 LevelDB 的 57 号键（与 BedrockMap 数据格式一致），不写区块内存；读取优先 DB，其次区块内存（本次会话新生成、尚未写 DB 的结构）。"
+        );
+        ImGui::TextWrapped(
+            "刷新点规则（实测）：取盒子中心 X/Z 那一列、在盒子 Y 范围内最高的可生成位置的西北角（女巫需要 2×2×2 空间且下方有可站方块）。"
+            "因此盒子 Y 必须包含刷新点上方至少 2 格，且不能把更高的可站平台圈进来；刷新点的 X/Z = 盒子中心。"
+        );
+        ImGui::BulletText(
+            "「在选中方块位置新增 HSA」：刷新点 = 选中方块上方 Y偏移 格（默认 +1，即方块顶面西北角），"
+            "盒子为边长 2×半宽（默认 8 → 16×16×16）的立方体、以刷新点为中心；Y偏移 / 半宽可调。"
+        );
+        ImGui::BulletText(
+            "「批量：给选区覆盖的区块加整区块 HSA」：X/Z 满区块、刷新点 = 区块中心列地表上方一格、Y 以刷新点为中心 ±半宽；"
+            "可勾选「批量时替换该区块原有 HSA」。"
+        );
+        ImGui::BulletText(
+            "地图 Ctrl+右键可多选方块（橙色标记，再点同一方块取消），「批量添加 HSA 到地图多选的方块」按当前类型 / 半宽 / Y偏移"
+            "一次给多个位置加刷新点（按区块分组追加到各自区块的 HSA 列表）。"
+        );
+        ImGui::BulletText(
+            "复制 / 粘贴区块默认同时复制 HSA：按区块内相对坐标搬到目标区块、替换目标原有 HSA（可取消「粘贴时同时复制 HSA」）；"
+            "旧剪贴板文件无 HSA 信息时不改动目标 HSA；剪贴板文件 .bedichunk 也包含 HSA。"
+        );
+        ImGui::TextWrapped(
+            "限制与生效：整区块批量加 HSA、区块复制 / 粘贴、结构导出 / 导入需要对应区块已在服务端加载（约玩家周围 10 区块）；"
+            "单点 / 多点加 HSA 只写 DB、不要求区块已加载。HSA 写入后重载区块或重进游戏生效（写入成功后编辑器顶部会显示"
+            "「退出重进后生效」提示）；读取结果会注明来源，「扫描附近 HSA」统计 LevelDB 与区块内存两种来源。"
+        );
+    }
+
+    if (ImGui::CollapsingHeader("群系编辑", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::TextWrapped(
+            "「群系」页：地图右键选方块自动显示当前群系（也可点「重新读取」）；在群系列表中搜索 / 选择目标群系（含草地染色色块）；"
+            "框选区域后点「将选区群系改为目标群系」，把选区内每一列的整列群系（所有 Y）改为目标群系"
+            "（与 BedrockMap 的 set biome 一致，洞穴等 3D 群系也会一起改）。"
+        );
+        ImGui::TextWrapped(
+            "实现：已加载区块用游戏自己的 LevelChunk::_setBiome 修改内存群系（并回写 2D 群系数组、saveLiveChunk 存盘）；"
+            "未加载区块直接解析 / 重写 LevelDB 的区块键 43（Data3D：512 字节高度图 + 3D 群系子区块，位压缩调色板）"
+            "或 45（Data2D：高度图 + 256 字节群系）。已加载时优先走内存；勾选「同时修改未加载区块」才会改未加载区块，否则跳过。"
+            "生效：服务器侧（刷怪 / 群系判定）立即生效；客户端地形颜色、雾气等渲染通常要重新加载区块或重进世界才更新。"
+            "修改成功后编辑器顶部会显示「退出重进后生效」提示（离开世界自动清空，也可点「已重进/已重载」关闭）。"
+            "地图悬停里的群系来自客户端区块数据，若未刷新可「刷新地图」或重进世界。"
+        );
+    }
+
+    if (ImGui::CollapsingHeader("结构导出 / 导入", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::TextWrapped(
+            "结构格式为基岩版 .mcstructure（format_version 1，含方块调色板与状态、方块实体、实体、structure_world_origin）；"
+            "文件在 mods/BediEditor/structures/。导出范围为选区 X/Z + Y 上下限（上限约 40 万格）；导入按原尺寸放置、逐个写入（含空气→清空），"
+            "耗时任务分帧执行并显示进度。导出 / 导入只支持服务端已加载区块（玩家周围约 10 区块）；"
+            "导入前建议先用「区块」页签复制一份目标区块做备份。"
+        );
+    }
+
+    if (ImGui::CollapsingHeader("实体 / 玩家 / NBT 编辑", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::TextWrapped(
+            "实体列表为附近 64 格内实体（含玩家）；可传送 / 移除（玩家不可传送 / 移除）、编辑实体 / 玩家 NBT（树形编辑或 SNBT 文本）。"
+            "玩家 NBT 直接写回服务端玩家实体，修改不当可能掉线 / 异常，改前可先导出备份；保存时游戏会规范化部分字段，回读可能与写入略有差异（正常）。"
+            "NBT 树：右键点选 / 按住右键拖动多选，松开弹出菜单（复制 / 删除 / 粘贴 / 替换 / 导出片段 / 导入片段）；"
+            "Byte 标签为数字输入框；「添加子标签…」可加任意类型子标签；片段保存在 mods/BediEditor/snippets/。"
+            "建议在每次编辑前先点「重新读取」一次：NBT 可能被游戏或其它操作改动，用旧数据写入会覆盖这些改动；"
+            "各 NBT 编辑界面（树形 / SNBT）顶部都有该提示。"
+        );
+    }
+
+    if (ImGui::CollapsingHeader("输入法与快捷键", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::TextWrapped(
+            "编辑器打开期间会临时关闭输入法（ImGui 不支持中文输入法，否则字母会被输入法吞掉）；需要中文时请先在别处复制，"
+            "再 Ctrl+V 粘贴到输入框。"
+        );
+        ImGui::TextWrapped(
+            "快捷键：M 打开 / 关闭编辑器。地图：左键拖动平移、滚轮缩放、右键点选方块、右键双击选整区块、"
+            "右键拖动框选（Shift 加选、Alt 减选）、Ctrl+右键多选。NBT 树：右键点选 / 按住右键拖动多选，松开弹出菜单。"
+        );
+    }
+
+    if (ImGui::CollapsingHeader("参考与致谢", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::TextWrapped(
+            "参考：bedrock-dev/BedrockMap（功能与格式）、bedrock-level（LevelDB / HSA / mcstructure 格式）、"
+            "CoralFans-Dev/CoralMap（DX11 / ImGui 接入，CC0）、LeviLamina（加载器）。"
+            "BediEditor 1.0.1，MIT 许可。"
+        );
+    }
+}
+
+} // namespace bedieditor
