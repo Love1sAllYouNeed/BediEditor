@@ -50,7 +50,7 @@ void EditorWindow::draw() {
     }
 
     if (ImGui::BeginMenuBar()) {
-        ImGui::TextUnformatted("BediEditor 1.0.1");
+        ImGui::TextUnformatted("BediEditor 1.0.2");
         ImGui::EndMenuBar();
     }
 
@@ -187,7 +187,7 @@ void EditorWindow::drawInspectorTab() {
 }
 
 void EditorWindow::drawAboutTab() {
-    ImGui::TextUnformatted("BediEditor 1.0.1");
+    ImGui::TextUnformatted("BediEditor 1.0.2");
     ImGui::TextUnformatted("游戏内世界编辑器（LeviLamina Client），功能对齐 BedrockMap。");
     ImGui::Separator();
 
@@ -288,10 +288,23 @@ void EditorWindow::drawAboutTab() {
         ImGui::TextWrapped(
             "实体列表为附近 64 格内实体（含玩家）；可传送 / 移除（玩家不可传送 / 移除）、编辑实体 / 玩家 NBT（树形编辑或 SNBT 文本）。"
             "玩家 NBT 直接写回服务端玩家实体，修改不当可能掉线 / 异常，改前可先导出备份；保存时游戏会规范化部分字段，回读可能与写入略有差异（正常）。"
-            "NBT 树：右键点选 / 按住右键拖动多选，松开弹出菜单（复制 / 删除 / 粘贴 / 替换 / 导出片段 / 导入片段）；"
+            "NBT 树：右键点选 / 按住右键拖动多选，松开弹出菜单（复制 / 剪切 / 删除 / 粘贴 / 替换 / 导出片段 / 导入片段）；"
             "Byte 标签为数字输入框；「添加子标签…」可加任意类型子标签；片段保存在 mods/BediEditor/snippets/。"
             "建议在每次编辑前先点「重新读取」一次：NBT 可能被游戏或其它操作改动，用旧数据写入会覆盖这些改动；"
             "各 NBT 编辑界面（树形 / SNBT）顶部都有该提示。"
+        );
+        ImGui::TextWrapped(
+            "NBT 快捷键（树形编辑面板聚焦、未在输入文本时生效）：Ctrl+Z 撤销、Ctrl+Y 或 Ctrl+Shift+Z 重做、"
+            "Ctrl+C 复制、Ctrl+X 剪切、Ctrl+V 粘贴、Delete 删除；工具栏也有「撤销 / 重做」按钮（悬停显示将撤销的操作）。"
+            "撤销最多保留 50 步，覆盖删除 / 粘贴 / 剪切 / 替换 / 添加子标签 / 导入片段与行内数值编辑。"
+        );
+        ImGui::TextWrapped(
+            "粘贴规则：粘贴到 Compound 节点（或空白/根）= 按节点名写入子项（同名 key 覆盖）；"
+            "粘贴到 List 节点 = 向列表末尾追加元素（要求与列表元素类型一致，不一致的项跳过并提示）；"
+            "列表元素：若元素是 Compound/List 则粘贴进它内部，普通元素则追加到它所在的列表；"
+            "粘贴到普通值节点 = 写入其父 Compound；来自列表的元素（#0、#1…）粘到 Compound 时命名为 element0、element1…。"
+            "键盘 Ctrl+C 后直接 Ctrl+V：若当前目标正是刚复制的节点，则粘贴到其父级（同级新增 / 列表末尾追加，即复制一份）；"
+            "Ctrl+X 剪切后直接 Ctrl+V 会放回原位置。"
         );
     }
 
@@ -310,7 +323,7 @@ void EditorWindow::drawAboutTab() {
         ImGui::TextWrapped(
             "参考：bedrock-dev/BedrockMap（功能与格式）、bedrock-level（LevelDB / HSA / mcstructure 格式）、"
             "CoralFans-Dev/CoralMap（DX11 / ImGui 接入，CC0）、LeviLamina（加载器）。"
-            "BediEditor 1.0.1，MIT 许可。"
+            "BediEditor 1.0.2，MIT 许可。"
         );
     }
 }

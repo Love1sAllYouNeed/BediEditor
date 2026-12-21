@@ -19,7 +19,10 @@ namespace bedieditor {
 //   - 十六进制显示/编辑整数
 //   - 叶子节点行内编辑（布尔开关/数字/字符串）
 //   - 多选（右键点选 + 按住右键上下拖动刷选）、右键上下文菜单
-//     （复制 / 删除 / 粘贴 / 替换 / 导出片段 / 导入片段）
+//     （复制 / 剪切 / 删除 / 粘贴 / 替换 / 导出片段 / 导入片段）
+//   - 键盘快捷键：Ctrl+Z 撤销、Ctrl+Y / Ctrl+Shift+Z 重做、Ctrl+C 复制、Ctrl+X 剪切、
+//     Ctrl+V 粘贴、Delete 删除（面板聚焦、未在输入文本、无弹窗时生效）
+//   - 撤销/重做：每次结构修改（复制/删除/粘贴/替换/添加/导入）与行内编辑前保存快照（最多 50 步）
 // 持有一份可编辑的 NBT 副本；写回由调用方通过 EditQueue 提交。
 class NbtTreeView {
 public:
@@ -32,7 +35,7 @@ public:
     void        clear();
     bool        loaded() const { return mLoaded; }
     bool        dirty() const { return mDirty; }
-    void        clearDirty() { mDirty = false; }
+    void        clearDirty() { mDirty = false; mBaselineSnbt = toSnbt(); }
 
     // 绘制工具栏 + 树（在调用方的子窗口内）
     void draw();
@@ -42,6 +45,19 @@ private:
     struct ClipEntry {
         std::string        name;
         CompoundTagVariant value;
+    };
+
+    // 粘贴目标：Compound（按 key 写入/覆盖）或 List（向末尾追加元素）
+    struct PasteDest {
+        CompoundTag* comp = nullptr;
+        ListTag*     list = nullptr;
+        std::string  desc;
+    };
+
+    // 撤销/重做快照（整棵树深拷贝）
+    struct Snapshot {
+        CompoundTag root;
+        std::string label;
     };
 
     // snippets/ 目录下扫描到的片段
@@ -84,16 +100,31 @@ private:
     NodeRef resolvePath(std::string const& path);
     bool    resolveInCompound(CompoundTag& comp, std::string_view rest, NodeRef& out);
     bool    resolveInList(ListTag& list, std::string_view rest, NodeRef& out);
-    // 上下文目标复合标签：右击 Compound 用自身，否则用父 Compound，空白/根用根。
-    // 无法确定时返回 nullptr 并写 whyNot。
+    // 解析粘贴目标（从 contextPath 出发）：
+    //   空白/根 → 根 Compound；Compound → 自身；List → 自身（末尾追加）；
+    //   叶子/普通值 → 其父 Compound；列表元素 → 自身为 Compound/List 时用自身，否则退回父 List。
+    bool resolvePasteDest(std::string const& contextPath, PasteDest& out, std::string& whyNot);
+    // 兼容旧调用：仅接受 Compound 目标（导入片段等）
     CompoundTag* pasteTarget(std::string& whyNot);
     void         pruneSelection();
     std::vector<std::string> orderedSelection(bool forDelete) const;
 
+    // 撤销 / 重做
+    void pushUndo(std::string const& label); // 修改前保存当前 mRoot 快照；清空重做栈
+    void popUndo();                          // 刚 push 但实际未修改时回滚该快照
+    bool doUndo();
+    bool doRedo();
+    void restoreSnapshot(CompoundTag const& root); // 恢复后清理编辑缓存/选择/状态
+    void noteInlineActivated();                    // 行内控件刚获得焦点：暂存编辑前快照
+    void recordInlineUndo();                       // 行内编辑首次改动：把暂存快照入撤销栈
+    void refreshDirtyFromBaseline();               // 撤销/重做后按基线刷新“已修改”标记
+
     // 上下文菜单操作
     void doCopy();
+    void doCut();
     void doDelete();
     void doPaste();
+    void doPasteKeyboard();
     void doReplace();
     bool prepareAddChildTarget();
     bool doAddChild();
@@ -101,6 +132,7 @@ private:
     bool doExportSnippet();
     bool doImportSnippet(SnippetEntry const& entry);
     void scanSnippets();
+    void handleShortcuts();
 
     // 状态提示（工具栏下方红色警告 / 绿色成功）
     void setStatus(bool error, std::string const& msg);
@@ -114,15 +146,24 @@ private:
     CompoundTag                          mRoot;
     bool                                 mLoaded        = false;
     bool                                 mDirty         = false;
+    std::string                          mBaselineSnbt;      // 载入/写入后基准（判断是否真的改过）
     char                                 mSearch[128]   = {};
     bool                                 mHex           = false;
     int                                  mExpandRequest = 0; // 1=展开全部 -1=折叠全部
     uint64_t                             mDirtyGen      = 0;
     std::unordered_map<uint64_t, std::vector<char>> mBufs;
 
+    // ---- 撤销 / 重做 ----
+    static constexpr size_t kMaxUndo = 50;
+    std::vector<Snapshot>   mUndo;
+    std::vector<Snapshot>   mRedo;
+    bool                    mPendingEditSnapshot = false;
+    CompoundTag             mPendingEditRoot;
+
     // ---- 多选 / 右键 ----
     std::set<std::string>  mSelected;
     std::vector<ClipEntry> mClipboard;
+    std::vector<std::string> mClipSourcePaths;  // 最近一次复制/剪切的来源路径（键盘粘贴时判断“是否粘贴到自身”）
     std::string            mCtxPath;             // 右击行的路径；空 = 根/空白
     bool                   mRightDragActive    = false;
     bool                   mCtxPopupPending    = false;

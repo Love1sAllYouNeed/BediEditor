@@ -15,8 +15,8 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 
 | 目录 | Minecraft | LeviLamina Client | 发布包（Releases） |
 |---|---|---|---|
-| [`BediEditor/`](BediEditor/) | 1.26.60.x | 26.60.x | `BediEditor-v1.0.1-mc1.26.60-ll26.60.x.zip` |
-| [`26.51/`](26.51/) | 1.26.51.x | 26.51.9 | `BediEditor-v1.0.1-mc1.26.51-ll26.51.9.zip` |
+| [`BediEditor/`](BediEditor/) | 1.26.60.x | 26.60.x | `BediEditor-v1.0.2-mc1.26.60-ll26.60.x.zip` |
+| [`26.51/`](26.51/) | 1.26.51.x | 26.51.9 | `BediEditor-v1.0.2-mc1.26.51-ll26.51.9.zip` |
 
 - 安装：下载对应版本的发布包，解压到 `<LeviLauncher 实例>/mods/`（得到 `mods/BediEditor/BediEditor.dll` + `manifest.json`），
   启动游戏进入单人世界，按 **M** 打开 / 关闭编辑器。
@@ -35,7 +35,7 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
   只写 LevelDB 区块键 57（与 BedrockMap 格式一致），写后需退出重进生效。
 - **区块**：地图选区块 → 复制 / 粘贴（方块、方块实体、HSA）。
 - **结构**：选区（X/Z + Y 范围）导出 / 导入 `.mcstructure`（方块调色板与状态、方块实体、实体）。
-- **方块信息 / 实体 / 玩家**：NBT 树形编辑（搜索、十六进制、行内编辑、右键多选菜单、片段、SNBT 文本）；
+- **方块信息 / 实体 / 玩家**：NBT 树形编辑（搜索、十六进制、行内编辑、右键多选菜单、片段、SNBT 文本、`Ctrl+Z` 撤销 / `Ctrl+Y` 重做 / `Ctrl+C` 复制 / `Ctrl+X` 剪切 / `Ctrl+V` 粘贴 / `Delete` 删除；粘贴到 List 追加元素、粘贴到 Compound 按同名 key 覆盖）；
   每个 NBT 编辑界面顶部提示「建议在每次编辑前重新读取一次」。
 - **输入法**：编辑器打开时临时关闭 IME，避免中文输入法吞键。
 

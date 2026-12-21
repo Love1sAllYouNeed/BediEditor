@@ -1,12 +1,12 @@
-﻿# BediEditor 1.0.1（Minecraft 1.26.51 兼容版）
+﻿# BediEditor 1.0.2（Minecraft 1.26.51 兼容版）
 
 Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 模组，ImGui 界面）。
 功能对齐 BedrockMap：地图、群系编辑、HSA（结构刷怪点）、区块复制粘贴、结构导出/导入、
 方块实体 / 实体 / 玩家 NBT 编辑。
 
 - **兼容版本**：Minecraft **1.26.51.x** + LeviLamina Client **26.51.9**
-  （1.26.60 主线见 `../BediEditor`，对应发布包 `BediEditor-v1.0.1-mc1.26.60-ll26.60.x.zip`）
-- 本版 DLL SHA-256：`4C0C3C19B134F25E1529F0B437854EA84E8B5C1ED27C2E525333990085BC4528`
+  （1.26.60 主线见 `../BediEditor`，对应发布包 `BediEditor-v1.0.2-mc1.26.60-ll26.60.x.zip`）
+- 本版 DLL SHA-256：`2BC44FB8BAD874115AA7572BC3D5969D730895B3EF4CE60F424620A542EC9962`
 - 与 26.60 分支的功能/源码差异只有 2 个文件（客户端钩子入口、`BlockType::mMaterial` 兼容），
   详见 `docs/PORTING-26.51.md`。
 
@@ -30,7 +30,7 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
   **写后需退出重进（或重载区块）生效**。
 - **区块**：地图选区块 → 复制 / 粘贴（方块、方块实体、HSA）；需服务端已加载。
 - **结构**：选区（X/Z + Y 范围）导出/导入 `.mcstructure`（方块调色板 + 状态 + 方块实体 + 实体）。
-- **方块信息**：方块名/坐标/群系 + 方块实体 NBT 树形编辑（搜索、十六进制、行内编辑、多选右键菜单、片段、SNBT 文本）；每个 NBT 编辑界面顶部提示「建议在每次编辑前重新读取一次」。
+- **方块信息**：方块名/坐标/群系 + 方块实体 NBT 树形编辑（搜索、十六进制、行内编辑、多选右键菜单、片段、SNBT 文本；`Ctrl+Z` 撤销 / `Ctrl+Y` 重做 / `Ctrl+C` 复制 / `Ctrl+X` 剪切 / `Ctrl+V` 粘贴 / `Delete` 删除，工具栏也有撤销/重做；粘贴到 List 追加元素、粘贴到 Compound 按同名 key 覆盖）；每个 NBT 编辑界面顶部提示「建议在每次编辑前重新读取一次」。
 - **实体 / 玩家**：附近实体列表与 NBT 编辑；本地玩家 NBT 编辑 / 坐标 / 生命等。
 - **输入法**：编辑器打开时自动解除 IME，避免中文输入法吞键。
 

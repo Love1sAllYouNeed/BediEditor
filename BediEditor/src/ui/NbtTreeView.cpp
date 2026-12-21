@@ -481,6 +481,10 @@ bool NbtTreeView::loadFromSnbt(std::string_view snbt) {
     mRoot = std::move(*parsed);
     mLoaded = true;
     mDirty = false;
+    mBaselineSnbt = toSnbt();
+    mUndo.clear();
+    mRedo.clear();
+    mPendingEditSnapshot = false;
     mBufs.clear();
     mSelected.clear();
     mCtxPath.clear();
@@ -503,6 +507,10 @@ void NbtTreeView::clear() {
     mRoot = CompoundTag{};
     mLoaded = false;
     mDirty = false;
+    mBaselineSnbt.clear();
+    mUndo.clear();
+    mRedo.clear();
+    mPendingEditSnapshot = false;
     mBufs.clear();
     mSelected.clear();
     mCtxPath.clear();
@@ -664,30 +672,169 @@ NbtTreeView::NodeRef NbtTreeView::resolvePath(std::string const& path) {
     return out;
 }
 
-CompoundTag* NbtTreeView::pasteTarget(std::string& whyNot) {
+bool NbtTreeView::resolvePasteDest(std::string const& contextPath, PasteDest& out, std::string& whyNot) {
+    out = PasteDest{};
     whyNot.clear();
-    if (mCtxPath.empty()) return &mRoot;
-
-    NodeRef ref = resolvePath(mCtxPath);
+    if (contextPath.empty()) {
+        out.comp = &mRoot;
+        out.desc = "根 Compound";
+        return true;
+    }
+    NodeRef ref = resolvePath(contextPath);
     if (!ref.valid()) {
         whyNot = "上下文目标节点已不存在";
-        return nullptr;
+        return false;
     }
     if (ref.var) {
-        if (ref.var->getId() == Tag::Compound) return &ref.var->get<CompoundTag>();
-        if (ref.parentCompound) return ref.parentCompound;
+        if (ref.var->getId() == Tag::Compound) {
+            out.comp = &ref.var->get<CompoundTag>();
+            out.desc = contextPath;
+            return true;
+        }
+        if (ref.var->getId() == Tag::List) {
+            // 目标本身是列表：粘贴 = 向列表末尾追加元素（修复“复制列表内 Compound 粘贴到该列表却落到上一级”）
+            out.list = &ref.var->get<ListTag>();
+            out.desc = contextPath;
+            return true;
+        }
+        if (ref.parentCompound) {
+            out.comp = ref.parentCompound;
+            out.desc = parentPathOf(contextPath);
+            if (out.desc.empty()) out.desc = "根 Compound";
+            return true;
+        }
         whyNot = "父节点不是 Compound";
-        return nullptr;
+        return false;
     }
     if (ref.elem) {
         Tag* t = ref.elem->get();
-        if (t && t->getId() == Tag::Compound) return static_cast<CompoundTag*>(t);
-        // 列表元素的父节点是 List，无法作为粘贴/导入目标
-        whyNot = "目标是列表元素，其父节点是 List 而非 Compound";
+        if (t && t->getId() == Tag::Compound) {
+            out.comp = static_cast<CompoundTag*>(t);
+            out.desc = contextPath;
+            return true;
+        }
+        if (t && t->getId() == Tag::List) {
+            out.list = static_cast<ListTag*>(t);
+            out.desc = contextPath;
+            return true;
+        }
+        if (ref.parentList) {
+            // 列表里的普通元素：粘到它所在的列表末尾
+            out.list = ref.parentList;
+            out.desc = parentPathOf(contextPath);
+            if (out.desc.empty()) out.desc = "根 Compound";
+            return true;
+        }
+        whyNot = "列表元素已失效";
+        return false;
+    }
+    whyNot = "上下文目标不是 Compound 或 List";
+    return false;
+}
+
+CompoundTag* NbtTreeView::pasteTarget(std::string& whyNot) {
+    PasteDest d;
+    if (!resolvePasteDest(mCtxPath, d, whyNot)) return nullptr;
+    if (!d.comp) {
+        whyNot = "目标是 List（此操作只支持 Compound 目标）";
         return nullptr;
     }
-    whyNot = "上下文目标不是 Compound";
-    return nullptr;
+    return d.comp;
+}
+
+// ---------------------------------------------------------------------------
+// 撤销 / 重做
+// ---------------------------------------------------------------------------
+
+void NbtTreeView::pushUndo(std::string const& label) {
+    if (!mLoaded) return;
+    Snapshot s;
+    s.root  = mRoot;
+    s.label = label;
+    if (mUndo.size() >= kMaxUndo) mUndo.erase(mUndo.begin());
+    mUndo.push_back(std::move(s));
+    mRedo.clear();
+}
+
+void NbtTreeView::popUndo() {
+    if (!mUndo.empty()) mUndo.pop_back();
+}
+
+void NbtTreeView::restoreSnapshot(CompoundTag const& root) {
+    mRoot = root;
+    mBufs.clear();
+    mSelected.clear();
+    mCtxPath.clear();
+    mRightDragActive      = false;
+    mCtxPopupPending      = false;
+    mRequestExportModal   = false;
+    mRequestImportModal   = false;
+    mRequestAddChildModal = false;
+    mPendingEditSnapshot  = false;
+    mCloseModals          = true;
+    pruneSelection();
+    refreshDirtyFromBaseline();
+}
+
+void NbtTreeView::refreshDirtyFromBaseline() {
+    mDirty = mLoaded && toSnbt() != mBaselineSnbt;
+}
+
+bool NbtTreeView::doUndo() {
+    if (!mLoaded) return false;
+    if (mUndo.empty()) {
+        info("没有可撤销的操作");
+        return false;
+    }
+    Snapshot    cur;
+    cur.root  = std::move(mRoot);
+    cur.label = mUndo.back().label;
+    if (mRedo.size() >= kMaxUndo) mRedo.erase(mRedo.begin());
+    mRedo.push_back(std::move(cur));
+
+    CompoundTag restored = std::move(mUndo.back().root);
+    std::string lbl      = mUndo.back().label;
+    mUndo.pop_back();
+    restoreSnapshot(restored);
+    info("已撤销：" + lbl + "（还可撤销 " + std::to_string(mUndo.size()) + " 步）");
+    return true;
+}
+
+bool NbtTreeView::doRedo() {
+    if (!mLoaded) return false;
+    if (mRedo.empty()) {
+        info("没有可重做的操作");
+        return false;
+    }
+    Snapshot    cur;
+    cur.root  = std::move(mRoot);
+    cur.label = mRedo.back().label;
+    if (mUndo.size() >= kMaxUndo) mUndo.erase(mUndo.begin());
+    mUndo.push_back(std::move(cur));
+
+    CompoundTag restored = std::move(mRedo.back().root);
+    std::string lbl      = mRedo.back().label;
+    mRedo.pop_back();
+    restoreSnapshot(restored);
+    info("已重做：" + lbl + "（还可重做 " + std::to_string(mRedo.size()) + " 步）");
+    return true;
+}
+
+void NbtTreeView::noteInlineActivated() {
+    // 行内控件刚激活：先暂存编辑前整棵树，等真正发生改动时再入撤销栈（避免“点进输入框但没改”留下空撤销步）
+    mPendingEditRoot     = mRoot;
+    mPendingEditSnapshot = true;
+}
+
+void NbtTreeView::recordInlineUndo() {
+    if (!mPendingEditSnapshot) return;
+    mPendingEditSnapshot = false;
+    Snapshot s;
+    s.root  = std::move(mPendingEditRoot);
+    s.label = "行内编辑";
+    if (mUndo.size() >= kMaxUndo) mUndo.erase(mUndo.begin());
+    mUndo.push_back(std::move(s));
+    mRedo.clear();
 }
 
 void NbtTreeView::pruneSelection() {
@@ -728,6 +875,7 @@ void NbtTreeView::doCopy() {
         return;
     }
     std::vector<ClipEntry> entries;
+    std::vector<std::string> srcPaths;
     for (auto const& path : orderedSelection(false)) {
         NodeRef ref = resolvePath(path);
         if (!ref.valid()) continue;
@@ -741,14 +889,31 @@ void NbtTreeView::doCopy() {
         } else {
             continue;
         }
+        srcPaths.push_back(path);
         entries.push_back(std::move(e));
     }
     if (entries.empty()) {
         warn("复制失败：选中的节点已失效");
         return;
     }
-    mClipboard = std::move(entries);
-    info("已复制 " + std::to_string(mClipboard.size()) + " 个节点到剪贴板");
+    mClipboard       = std::move(entries);
+    mClipSourcePaths = std::move(srcPaths);
+    info("已复制 " + std::to_string(mClipboard.size()) + " 个节点到剪贴板（Ctrl+V 粘贴）");
+}
+
+void NbtTreeView::doCut() {
+    if (mSelected.empty()) {
+        warn("剪切失败：没有选中节点");
+        return;
+    }
+    // 记录父级作为下一次键盘粘贴的默认目标：Ctrl+X 后直接 Ctrl+V = 放回原处/追加回原列表
+    std::string const restoreTarget = parentPathOf(*mSelected.begin());
+    doCopy();
+    if (mStatusError) return; // 复制失败
+    size_t const n = mClipboard.size();
+    doDelete();
+    mCtxPath = restoreTarget;
+    if (!mStatusError) info("已剪切 " + std::to_string(n) + " 个节点到剪贴板（Ctrl+V 粘贴到原位置或新的右键目标，Ctrl+Z 可撤销）");
 }
 
 void NbtTreeView::doDelete() {
@@ -756,6 +921,17 @@ void NbtTreeView::doDelete() {
         warn("删除失败：没有选中节点");
         return;
     }
+    // 先确认至少有一个可删除节点，避免无操作却清空重做栈
+    size_t validCount = 0;
+    for (auto const& path : orderedSelection(true)) {
+        NodeRef ref = resolvePath(path);
+        if (ref.valid() && !ref.root) ++validCount;
+    }
+    if (validCount == 0) {
+        warn("删除失败：未找到可删除的节点");
+        return;
+    }
+    pushUndo("删除");
     size_t removed = 0;
     size_t failed  = 0;
     for (auto const& path : orderedSelection(true)) {
@@ -784,40 +960,117 @@ void NbtTreeView::doDelete() {
     }
     mSelected.clear();
     mCtxPath.clear();
-    if (removed > 0) {
-        mBufs.clear();
-        markDirty();
-    }
     if (removed == 0) {
+        popUndo(); // 没删掉任何东西，撤销栈不保留空步
         warn("删除失败：未找到可删除的节点");
-    } else if (failed > 0) {
-        warn("已删除 " + std::to_string(removed) + " 个节点，" + std::to_string(failed) + " 个节点已失效被跳过");
+        return;
+    }
+    mBufs.clear();
+    markDirty();
+    if (failed > 0) {
+        warn("已删除 " + std::to_string(removed) + " 个节点，" + std::to_string(failed) + " 个节点已失效被跳过（Ctrl+Z 可撤销）");
     } else {
-        info("已删除 " + std::to_string(removed) + " 个节点");
+        info("已删除 " + std::to_string(removed) + " 个节点（Ctrl+Z 可撤销）");
     }
 }
 
 void NbtTreeView::doPaste() {
     if (mClipboard.empty()) {
-        warn("粘贴失败：剪贴板为空（先右键复制选中的节点）");
+        warn("粘贴失败：剪贴板为空（先复制选中的节点：右键菜单或 Ctrl+C）");
         return;
     }
+    PasteDest   dest;
     std::string why;
-    CompoundTag* target = pasteTarget(why);
-    if (!target) {
+    if (!resolvePasteDest(mCtxPath, dest, why)) {
         warn("粘贴失败：" + why);
         return;
     }
-    size_t n = 0;
-    for (auto const& e : mClipboard) {
-        std::string key = e.name.empty() ? std::string("node") : e.name;
-        (*target)[key] = e.value; // 同名 key 直接覆盖
-        ++n;
+
+    // 1) 目标为 Compound：按节点名写入（同名 key 覆盖）
+    if (dest.comp) {
+        bool pushed = false;
+        size_t n    = 0;
+        for (auto const& e : mClipboard) {
+            if (!pushed) {
+                pushUndo("粘贴");
+                pushed = true;
+            }
+            std::string key = e.name;
+            if (key.empty()) key = "node";
+            else if (key[0] == '#') key = "element" + key.substr(1); // 列表元素粘到 Compound：#0 → element0
+            (*dest.comp)[key] = e.value;
+            ++n;
+        }
+        mBufs.clear();
+        pruneSelection();
+        markDirty();
+        info("已粘贴 " + std::to_string(n) + " 个节点到 " + dest.desc + "（同名 key 已覆盖；Ctrl+Z 可撤销）");
+        return;
     }
-    mBufs.clear();
-    pruneSelection();
-    markDirty();
-    info("已粘贴 " + std::to_string(n) + " 个节点（同名 key 已覆盖）");
+
+    // 2) 目标为 List：向列表末尾追加元素（需与列表元素类型一致）
+    if (dest.list) {
+        ListTag*    list     = dest.list;
+        Tag::Type   expected = list->mType;
+        size_t      n        = 0;
+        size_t      skipped  = 0;
+        std::string reason;
+        bool        pushed = false;
+        for (auto const& e : mClipboard) {
+            Tag::Type const t = e.value.getId();
+            if (expected != Tag::End && t != expected) {
+                ++skipped;
+                if (reason.empty()) {
+                    reason = std::string("列表元素类型是 ") + tagTypeName(expected) + "，不能追加 " + tagTypeName(t);
+                }
+                continue;
+            }
+            if (!pushed) {
+                pushUndo("粘贴");
+                pushed = true;
+            }
+            list->push_back(UniqueTagPtr(e.value)); // 深拷贝，剪贴板仍可复用
+            if (expected == Tag::End) {
+                expected   = t;
+                list->mType = t;
+            }
+            ++n;
+        }
+        if (n == 0) {
+            warn("粘贴失败：目标列表没有可追加的元素（" + reason + "）");
+            return;
+        }
+        mBufs.clear();
+        pruneSelection();
+        markDirty();
+        std::string msg = "已向列表 " + dest.desc + " 末尾追加 " + std::to_string(n) + " 个元素（Ctrl+Z 可撤销）";
+        if (skipped > 0) msg += "；跳过 " + std::to_string(skipped) + " 项（" + reason + "）";
+        if (skipped > 0) warn(msg);
+        else info(msg);
+        return;
+    }
+
+    warn("粘贴失败：目标不是 Compound 或 List");
+}
+
+void NbtTreeView::doPasteKeyboard() {
+    // 键盘 Ctrl+V：目标 = 当前上下文目标（有效时）；否则单个选中节点；否则根。
+    // 若目标正好是刚复制/剪切的那一组节点本身 → 改为粘贴到它们的父级（同级新增 / 列表末尾追加），
+    // 这样 Ctrl+C 后直接 Ctrl+V 表现为“复制一份到同级/同列表”，而不是粘进节点自己内部。
+    if (!mClipboard.empty()) {
+        std::string target;
+        if (!mCtxPath.empty() && resolvePath(mCtxPath).valid()) target = mCtxPath;
+        else if (mSelected.size() == 1) target = *mSelected.begin();
+
+        bool const sameAsSource =
+            !target.empty()
+            && ((mClipSourcePaths.size() == 1 && target == mClipSourcePaths.front())
+                || (!mClipSourcePaths.empty()
+                    && mSelected == std::set<std::string>(mClipSourcePaths.begin(), mClipSourcePaths.end())));
+        if (sameAsSource) target = parentPathOf(target);
+        mCtxPath = std::move(target);
+    }
+    doPaste();
 }
 
 void NbtTreeView::doReplace() {
@@ -836,6 +1089,7 @@ void NbtTreeView::doReplace() {
     size_t      skipped  = 0; // 类型不匹配
     size_t      invalid  = 0; // 节点失效
     std::string reason;       // 第一条跳过原因
+    bool        pushed   = false;
 
     for (size_t i = 0; i < limit; ++i) {
         NodeRef const&           ref = resolvePath(paths[i]);
@@ -846,6 +1100,10 @@ void NbtTreeView::doReplace() {
             continue;
         }
         if (ref.var) {
+            if (!pushed) {
+                pushUndo("替换");
+                pushed = true;
+            }
             *ref.var = src;
             ++replaced;
             continue;
@@ -868,6 +1126,10 @@ void NbtTreeView::doReplace() {
                 }
                 continue;
             }
+            if (!pushed) {
+                pushUndo("替换");
+                pushed = true;
+            }
             (*ref.elem) = src; // 保持列表类型不变
             ++replaced;
             continue;
@@ -876,6 +1138,7 @@ void NbtTreeView::doReplace() {
         if (reason.empty()) reason = "节点已失效";
     }
 
+    if (replaced == 0 && pushed) popUndo();
     if (replaced > 0) {
         mBufs.clear();
         markDirty();
@@ -891,7 +1154,7 @@ void NbtTreeView::doReplace() {
         warn(msg);
         return;
     }
-    msg = "已替换 " + std::to_string(replaced) + " 个节点";
+    msg = "已替换 " + std::to_string(replaced) + " 个节点（Ctrl+Z 可撤销）";
     if (limit < paths.size()) {
         msg += "；剪贴板仅 " + std::to_string(mClipboard.size()) + " 项，其余 "
              + std::to_string(paths.size() - limit) + " 个选中节点未替换";
@@ -1003,12 +1266,13 @@ bool NbtTreeView::doAddChild() {
             return false;
         }
         bool existed = targetComp->mTags.find(name) != targetComp->mTags.end();
+        pushUndo("添加子标签");
         (*targetComp)[name] = std::move(value);
         mBufs.clear();
         pruneSelection();
         markDirty();
-        if (existed) info("已添加子标签「" + name + "」（覆盖同名旧值）");
-        else info("已添加子标签「" + name + "」(" + tagTypeName(type) + ")");
+        if (existed) info("已添加子标签「" + name + "」（覆盖同名旧值；Ctrl+Z 可撤销）");
+        else info("已添加子标签「" + name + "」(" + tagTypeName(type) + "；Ctrl+Z 可撤销)");
         return true;
     }
 
@@ -1018,12 +1282,13 @@ bool NbtTreeView::doAddChild() {
         mAddError = std::string("列表元素类型是 ") + tagTypeName(expected) + "，不能添加 " + tagTypeName(type);
         return false;
     }
+    pushUndo("添加子标签");
     targetList->push_back(UniqueTagPtr(value));
     if (expected == Tag::End) targetList->mType = type;
     mBufs.clear();
     pruneSelection();
     markDirty();
-    info(std::string("已向列表追加元素（") + tagTypeName(type) + "）");
+    info(std::string("已向列表追加元素（") + tagTypeName(type) + "；Ctrl+Z 可撤销）");
     return true;
 }
 
@@ -1201,15 +1466,17 @@ bool NbtTreeView::doImportSnippet(SnippetEntry const& entry) {
     // 4) 把片段里的每个子标签插入目标（覆盖同名 key）
     CompoundTag tag = std::move(*parsed);
     size_t      n   = 0;
+    pushUndo("导入片段");
     for (auto& kv : tag.mTags) {
         (*target)[kv.first] = std::move(kv.second);
         ++n;
     }
+    if (n == 0) popUndo();
     mBufs.clear();
     pruneSelection();
     markDirty();
     mImportError.clear();
-    info("已导入片段「" + name + "」" + std::to_string(n) + " 个节点");
+    info("已导入片段「" + name + "」" + std::to_string(n) + " 个节点（Ctrl+Z 可撤销）");
     return true;
 }
 
@@ -1341,6 +1608,15 @@ void NbtTreeView::draw() {
 
     // 提示：NBT 可能被游戏/其它操作改动，建议每次编辑前先重新读取，避免用旧数据覆盖
     ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.35f, 1.0f), "提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改 / 写入。");
+    {
+        ImVec4 const dis = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+        ImGui::PushStyleColor(ImGuiCol_Text, dis);
+        ImGui::TextWrapped(
+            "快捷键：Ctrl+Z 撤销 · Ctrl+Y / Ctrl+Shift+Z 重做 · Ctrl+C 复制 · Ctrl+X 剪切 · Ctrl+V 粘贴 · Delete 删除"
+            "（先右键点选 / 按住右键拖动刷选节点；Ctrl+V 粘贴到当前右键目标：Compound 子项按同名覆盖，List 末尾追加元素）。"
+        );
+        ImGui::PopStyleColor();
+    }
 
     // ---- 工具栏 ----
     ImGui::SetNextItemWidth(200.0f);
@@ -1351,13 +1627,27 @@ void NbtTreeView::draw() {
     if (ImGui::Button("展开全部")) mExpandRequest = 1;
     ImGui::SameLine();
     if (ImGui::Button("折叠全部")) mExpandRequest = -1;
+    ImGui::SameLine();
+    ImGui::BeginDisabled(mUndo.empty());
+    if (ImGui::Button("撤销##nbtUndo")) doUndo();
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("%s", mUndo.empty() ? "没有可撤销的操作" : ("撤销：" + mUndo.back().label + "（Ctrl+Z）").c_str());
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(mRedo.empty());
+    if (ImGui::Button("重做##nbtRedo")) doRedo();
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("%s", mRedo.empty() ? "没有可重做的操作" : ("重做：" + mRedo.back().label + "（Ctrl+Y / Ctrl+Shift+Z）").c_str());
+    }
     if (mDirty) {
         ImGui::SameLine();
         ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "已修改（未写入）");
     }
     if (!mSelected.empty()) {
         ImGui::SameLine();
-        ImGui::TextDisabled("已选 %zu 项（右键菜单）", mSelected.size());
+        ImGui::TextDisabled("已选 %zu 项（右键菜单 / 快捷键）", mSelected.size());
     }
     // 工具栏下方状态行：警告=红，成功=绿
     if (!mStatus.empty()) {
@@ -1403,14 +1693,17 @@ void NbtTreeView::draw() {
         ImGui::OpenPopup("##nbtCtx");
     }
     if (ImGui::BeginPopup("##nbtCtx")) {
-        if (ImGui::MenuItem("复制")) doCopy();
-        if (ImGui::MenuItem("删除")) doDelete();
-        if (ImGui::MenuItem("粘贴")) doPaste();
+        if (ImGui::MenuItem("复制", "Ctrl+C")) doCopy();
+        if (ImGui::MenuItem("剪切", "Ctrl+X")) doCut();
+        if (ImGui::MenuItem("删除", "Delete")) doDelete();
+        if (ImGui::MenuItem("粘贴", "Ctrl+V")) doPaste();
         if (ImGui::MenuItem("替换")) doReplace();
         ImGui::Separator();
         if (ImGui::MenuItem("添加子标签…")) mRequestAddChildModal = true;
         if (ImGui::MenuItem("导出为片段…")) mRequestExportModal = true;
         if (ImGui::MenuItem("导入片段…")) mRequestImportModal = true;
+        if (ImGui::MenuItem("撤销", "Ctrl+Z", false, !mUndo.empty())) doUndo();
+        if (ImGui::MenuItem("重做", "Ctrl+Y", false, !mRedo.empty())) doRedo();
         ImGui::EndPopup();
     }
 
@@ -1557,6 +1850,47 @@ void NbtTreeView::draw() {
     }
 
     mExpandRequest = 0;
+
+    // ---- 键盘快捷键（编辑器面板聚焦、未在输入文本、无弹窗时生效）----
+    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows)) handleShortcuts();
+}
+
+void NbtTreeView::handleShortcuts() {
+    if (!mLoaded) return;
+    ImGuiIO const& io = ImGui::GetIO();
+    if (io.WantTextInput || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) return;
+
+    if (!io.KeyCtrl && !io.KeyShift && !io.KeyAlt) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {
+            doDelete();
+            return;
+        }
+    }
+    if (io.KeyCtrl && !io.KeyAlt) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Z, false)) {
+            if (io.KeyShift) doRedo();
+            else doUndo();
+            return;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_Y, false)) {
+            doRedo();
+            return;
+        }
+        if (!io.KeyShift) {
+            if (ImGui::IsKeyPressed(ImGuiKey_C, false)) {
+                doCopy();
+                return;
+            }
+            if (ImGui::IsKeyPressed(ImGuiKey_X, false)) {
+                doCut();
+                return;
+            }
+            if (ImGui::IsKeyPressed(ImGuiKey_V, false)) {
+                doPasteKeyboard();
+                return;
+            }
+        }
+    }
 }
 
 void NbtTreeView::drawNode(std::string const& name, CompoundTagVariant& var, std::string const& path) {
@@ -1640,21 +1974,30 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
             auto& buf = bufFor(key, init, 32);
             ImGui::SetNextItemWidth(80.0f);
             bool changed = ImGui::InputText("##v", buf.data(), buf.size(), ImGuiInputTextFlags_CharsHexadecimal);
-            bool done    = ImGui::IsItemDeactivatedAfterEdit();
+            if (ImGui::IsItemActivated()) noteInlineActivated();
+            bool const done  = ImGui::IsItemDeactivatedAfterEdit();
+            bool const deact = ImGui::IsItemDeactivated();
             if (changed) {
+                recordInlineUndo();
                 unsigned long long v = std::strtoull(buf.data(), nullptr, 16);
                 t.data = static_cast<schar>(static_cast<signed char>(v & 0xFF));
                 markDirty();
             }
             if (done) eraseBuf(key);
+            if (deact) mPendingEditSnapshot = false;
         } else {
             // Byte 一律按数字编辑（物品 Count 等字段不能用打勾表示）
             int v = static_cast<int>(t.data);
             ImGui::SetNextItemWidth(80.0f);
-            if (ImGui::InputInt("##v", &v)) {
+            bool changed = ImGui::InputInt("##v", &v);
+            if (ImGui::IsItemActivated()) noteInlineActivated();
+            bool const deact = ImGui::IsItemDeactivated();
+            if (changed) {
+                recordInlineUndo();
                 t.data = static_cast<schar>(std::clamp(v, -128, 127));
                 markDirty();
             }
+            if (deact) mPendingEditSnapshot = false;
         }
         break;
     }
@@ -1667,20 +2010,29 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
             auto& buf = bufFor(key, init, 32);
             ImGui::SetNextItemWidth(100.0f);
             bool changed = ImGui::InputText("##v", buf.data(), buf.size(), ImGuiInputTextFlags_CharsHexadecimal);
-            bool done    = ImGui::IsItemDeactivatedAfterEdit();
+            if (ImGui::IsItemActivated()) noteInlineActivated();
+            bool const done  = ImGui::IsItemDeactivatedAfterEdit();
+            bool const deact = ImGui::IsItemDeactivated();
             if (changed) {
+                recordInlineUndo();
                 unsigned long long v = std::strtoull(buf.data(), nullptr, 16);
                 t.data = static_cast<short>(static_cast<unsigned short>(v & 0xFFFF));
                 markDirty();
             }
             if (done) eraseBuf(key);
+            if (deact) mPendingEditSnapshot = false;
         } else {
             int v = static_cast<int>(t.data);
             ImGui::SetNextItemWidth(100.0f);
-            if (ImGui::InputInt("##v", &v)) {
+            bool changed = ImGui::InputInt("##v", &v);
+            if (ImGui::IsItemActivated()) noteInlineActivated();
+            bool const deact = ImGui::IsItemDeactivated();
+            if (changed) {
+                recordInlineUndo();
                 t.data = static_cast<short>(std::clamp(v, -32768, 32767));
                 markDirty();
             }
+            if (deact) mPendingEditSnapshot = false;
         }
         break;
     }
@@ -1693,20 +2045,29 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
             auto& buf = bufFor(key, init, 32);
             ImGui::SetNextItemWidth(120.0f);
             bool changed = ImGui::InputText("##v", buf.data(), buf.size(), ImGuiInputTextFlags_CharsHexadecimal);
-            bool done    = ImGui::IsItemDeactivatedAfterEdit();
+            if (ImGui::IsItemActivated()) noteInlineActivated();
+            bool const done  = ImGui::IsItemDeactivatedAfterEdit();
+            bool const deact = ImGui::IsItemDeactivated();
             if (changed) {
+                recordInlineUndo();
                 unsigned long long v = std::strtoull(buf.data(), nullptr, 16);
                 t.data = static_cast<int>(static_cast<unsigned>(v & 0xFFFFFFFFu));
                 markDirty();
             }
             if (done) eraseBuf(key);
+            if (deact) mPendingEditSnapshot = false;
         } else {
             ImGui::SetNextItemWidth(120.0f);
             int v = t.data;
-            if (ImGui::InputInt("##v", &v)) {
+            bool changed = ImGui::InputInt("##v", &v);
+            if (ImGui::IsItemActivated()) noteInlineActivated();
+            bool const deact = ImGui::IsItemDeactivated();
+            if (changed) {
+                recordInlineUndo();
                 t.data = v;
                 markDirty();
             }
+            if (deact) mPendingEditSnapshot = false;
         }
         break;
     }
@@ -1719,20 +2080,29 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
             auto& buf = bufFor(key, init, 32);
             ImGui::SetNextItemWidth(160.0f);
             bool changed = ImGui::InputText("##v", buf.data(), buf.size(), ImGuiInputTextFlags_CharsHexadecimal);
-            bool done    = ImGui::IsItemDeactivatedAfterEdit();
+            if (ImGui::IsItemActivated()) noteInlineActivated();
+            bool const done  = ImGui::IsItemDeactivatedAfterEdit();
+            bool const deact = ImGui::IsItemDeactivated();
             if (changed) {
+                recordInlineUndo();
                 unsigned long long v = std::strtoull(buf.data(), nullptr, 16);
                 t.data = static_cast<int64>(v);
                 markDirty();
             }
             if (done) eraseBuf(key);
+            if (deact) mPendingEditSnapshot = false;
         } else {
             ImGui::SetNextItemWidth(160.0f);
             int64 v = t.data;
-            if (ImGui::InputScalar("##v", ImGuiDataType_S64, &v)) {
+            bool changed = ImGui::InputScalar("##v", ImGuiDataType_S64, &v);
+            if (ImGui::IsItemActivated()) noteInlineActivated();
+            bool const deact = ImGui::IsItemDeactivated();
+            if (changed) {
+                recordInlineUndo();
                 t.data = v;
                 markDirty();
             }
+            if (deact) mPendingEditSnapshot = false;
         }
         break;
     }
@@ -1740,20 +2110,30 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
         auto& t = var.get<FloatTag>();
         float v = t.data;
         ImGui::SetNextItemWidth(120.0f);
-        if (ImGui::InputFloat("##v", &v, 0.1f, 1.0f, "%.3f")) {
+        bool changed = ImGui::InputFloat("##v", &v, 0.1f, 1.0f, "%.3f");
+        if (ImGui::IsItemActivated()) noteInlineActivated();
+        bool const deact = ImGui::IsItemDeactivated();
+        if (changed) {
+            recordInlineUndo();
             t.data = v;
             markDirty();
         }
+        if (deact) mPendingEditSnapshot = false;
         break;
     }
     case Tag::Double: {
         auto& t = var.get<DoubleTag>();
         double v = t.data;
         ImGui::SetNextItemWidth(140.0f);
-        if (ImGui::InputDouble("##v", &v, 0.1, 1.0, "%.4f")) {
+        bool changed = ImGui::InputDouble("##v", &v, 0.1, 1.0, "%.4f");
+        if (ImGui::IsItemActivated()) noteInlineActivated();
+        bool const deact = ImGui::IsItemDeactivated();
+        if (changed) {
+            recordInlineUndo();
             t.data = v;
             markDirty();
         }
+        if (deact) mPendingEditSnapshot = false;
         break;
     }
     case Tag::String: {
@@ -1762,15 +2142,19 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
         auto& buf = bufFor(key, static_cast<std::string const&>(t), 256);
         ImGui::SetNextItemWidth(280.0f);
         bool changed = ImGui::InputText("##v", buf.data(), buf.size());
-        bool done    = ImGui::IsItemDeactivatedAfterEdit();
+        if (ImGui::IsItemActivated()) noteInlineActivated();
+        bool const done  = ImGui::IsItemDeactivatedAfterEdit();
+        bool const deact = ImGui::IsItemDeactivated();
         if (changed) {
             std::string val(buf.data());
             if (val != static_cast<std::string const&>(t)) {
+                recordInlineUndo();
                 static_cast<std::string&>(t) = val;
                 markDirty();
             }
         }
         if (done) eraseBuf(key);
+        if (deact) mPendingEditSnapshot = false;
         break;
     }
     case Tag::ByteArray: {
@@ -1788,5 +2172,4 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
         break;
     }
 }
-
 } // namespace bedieditor
