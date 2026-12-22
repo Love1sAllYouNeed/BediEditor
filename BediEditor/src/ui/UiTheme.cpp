@@ -82,6 +82,9 @@ void UiTheme::clampSettings() {
         mSettings.accentRgb[i] = std::clamp(mSettings.accentRgb[i], 0.0f, 1.0f);
     }
     mSettings.navStyle = std::clamp(mSettings.navStyle, 0, 1);
+    mSettings.descMode = std::clamp(mSettings.descMode, 0, 1);
+    mSettings.tooltipOpacity = std::clamp(mSettings.tooltipOpacity, 0.30f, 1.00f);
+    mSettings.biomeListHeight = std::clamp(mSettings.biomeListHeight, kMinBiomeListHeight, kMaxBiomeListHeight);
 }
 
 // 把“显示值”（主题渐变动画用）立即对齐到当前目标设置（载入/首帧/动画关闭时）
@@ -116,6 +119,19 @@ void UiTheme::load() {
                     }
                     if (j.contains("bgOpacity") && j["bgOpacity"].is_number()) mSettings.bgOpacity = j["bgOpacity"].get<float>();
                     if (j.contains("navStyle") && j["navStyle"].is_number_integer()) mSettings.navStyle = j["navStyle"].get<int>();
+                    if (j.contains("tooltipOpacity") && j["tooltipOpacity"].is_number()) mSettings.tooltipOpacity = j["tooltipOpacity"].get<float>();
+                    if (j.contains("descMode") && j["descMode"].is_number_integer()) mSettings.descMode = j["descMode"].get<int>();
+                    if (j.contains("biomeListHeight") && j["biomeListHeight"].is_number()) mSettings.biomeListHeight = j["biomeListHeight"].get<float>();
+                    auto readAnim = [&](char const* key, bool& out) {
+                        if (j.contains(key) && j[key].is_boolean()) out = j[key].get<bool>();
+                    };
+                    readAnim("animTheme", mSettings.animTheme);
+                    readAnim("animPage", mSettings.animPage);
+                    readAnim("animNav", mSettings.animNav);
+                    readAnim("animMap", mSettings.animMap);
+                    readAnim("animMarch", mSettings.animMarch);
+                    readAnim("animBlink", mSettings.animBlink);
+                    readAnim("animScroll", mSettings.animScroll);
                     diag::log("UiTheme: loaded settings from %s", path.c_str());
                 }
             }
@@ -141,6 +157,16 @@ void UiTheme::save() {
         j["accent"]     = {mSettings.accentRgb[0], mSettings.accentRgb[1], mSettings.accentRgb[2]};
         j["bgOpacity"]  = mSettings.bgOpacity;
         j["navStyle"]   = mSettings.navStyle;
+        j["tooltipOpacity"] = mSettings.tooltipOpacity;
+        j["descMode"]       = mSettings.descMode;
+        j["biomeListHeight"] = mSettings.biomeListHeight;
+        j["animTheme"]  = mSettings.animTheme;
+        j["animPage"]   = mSettings.animPage;
+        j["animNav"]    = mSettings.animNav;
+        j["animMap"]    = mSettings.animMap;
+        j["animMarch"]  = mSettings.animMarch;
+        j["animBlink"]  = mSettings.animBlink;
+        j["animScroll"] = mSettings.animScroll;
         std::filesystem::path p(path);
         if (p.has_parent_path()) std::filesystem::create_directories(p.parent_path());
         std::ofstream f(p, std::ios::binary | std::ios::trunc);
@@ -428,7 +454,7 @@ void UiTheme::prepareFrame() {
     // 主题渐变动画：深/浅色混合、主题色、背景不透明度向目标平滑过渡（界面动画关闭时立即对齐）
     {
         float const dt = std::clamp(io.DeltaTime, 0.0f, 0.10f);
-        if (!mSettings.animations || dt <= 0.0f) {
+        if (!mSettings.animations || !mSettings.animTheme || dt <= 0.0f) {
             snapShownToTarget();
         } else {
             ImVec4 const targetAccent =

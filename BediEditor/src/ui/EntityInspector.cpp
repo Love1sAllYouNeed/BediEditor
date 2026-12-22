@@ -1,4 +1,5 @@
-﻿#include "ui/EntityInspector.h"
+#include "ui/EntityInspector.h"
+#include "ui/UiHints.h"
 #include "ui/UiTheme.h"
 
 #include "diag/Log.h"
@@ -147,8 +148,10 @@ void EntityInspector::draw() {
         }
         ImGui::SameLine();
     } else {
-        ImGui::TextDisabled("玩家不可传送/移除，可编辑 NBT。");
-        ImGui::SameLine();
+        if (hints::inlineDesc()) {
+            ImGui::TextDisabled("玩家不可传送/移除，可编辑 NBT。");
+            ImGui::SameLine();
+        }
     }
     std::string result = edit::lastResult();
     if (!result.empty()) {
@@ -176,11 +179,16 @@ void EntityInspector::draw() {
             if (ImGui::Button("重新读取##etree")) {
                 snap::requestEntityNbt(mSelectedId);
             }
+            hints::tipLast("重新读取：重新采集该实体的最新 NBT（建议每次编辑前先点一次，避免用旧数据覆盖）");
             mTree.draw();
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("SNBT 文本")) {
-            ImGui::TextColored(UiTheme::getInstance().warnText(), "提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改。");
+            if (hints::inlineDesc()) {
+                ImGui::TextColored(UiTheme::getInstance().warnText(), "提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改。");
+            } else {
+                hints::hintIcon("提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改。", "##entityRawHint");
+            }
             ImGui::InputTextMultiline("##entityNbtRaw", mRawBuf, sizeof(mRawBuf), ImVec2(-1, 200.0f));
             if (ImGui::Button("写入 NBT##eraw")) {
                 edit::Request r;
@@ -194,6 +202,7 @@ void EntityInspector::draw() {
             if (ImGui::Button("重新读取##eraw")) {
                 snap::requestEntityNbt(mSelectedId);
             }
+            hints::tipLast("重新读取：重新采集该实体的最新 NBT（建议每次编辑前先点一次，避免用旧数据覆盖）");
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();

@@ -1,4 +1,5 @@
-﻿#include "ui/PlayerPanel.h"
+#include "ui/PlayerPanel.h"
+#include "ui/UiHints.h"
 #include "ui/UiTheme.h"
 
 #include "diag/Log.h"
@@ -74,7 +75,7 @@ void PlayerPanel::draw() {
         }
     }
 
-    ImGui::TextDisabled("提示：修改 NBT 前建议先导出备份（详见「关于」）。");
+    if (hints::inlineDesc()) ImGui::TextDisabled("提示：修改 NBT 前建议先导出备份（详见「关于」）。");
 
     std::string result = edit::lastResult();
     if (!result.empty()) {
@@ -97,15 +98,21 @@ void PlayerPanel::draw() {
                     diag::log("PlayerPanel: write skipped, tree not loaded");
                 }
             }
+            hints::tipLast("修改 NBT 前建议先导出备份（详见「关于」）；写入会覆盖服务端当前玩家 NBT。");
             ImGui::SameLine();
             if (ImGui::Button("重新读取##ptree")) {
                 snap::requestEntityNbt(lp.runtimeId);
             }
+            hints::tipLast("重新读取：重新采集玩家最新 NBT（建议每次编辑前先点一次，避免用旧数据覆盖）");
             mTree.draw();
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("SNBT 文本")) {
-            ImGui::TextColored(UiTheme::getInstance().warnText(), "提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改。");
+            if (hints::inlineDesc()) {
+                ImGui::TextColored(UiTheme::getInstance().warnText(), "提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改。");
+            } else {
+                hints::hintIcon("提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改。", "##playerRawHint");
+            }
             ImGui::InputTextMultiline("##playerNbtRaw", mRawBuf, sizeof(mRawBuf), ImVec2(-1, 220.0f));
             if (ImGui::Button("写入 NBT##praw")) {
                 edit::Request r;
@@ -119,6 +126,7 @@ void PlayerPanel::draw() {
             if (ImGui::Button("重新读取##praw")) {
                 snap::requestEntityNbt(lp.runtimeId);
             }
+            hints::tipLast("重新读取：重新采集玩家最新 NBT（建议每次编辑前先点一次，避免用旧数据覆盖）");
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();

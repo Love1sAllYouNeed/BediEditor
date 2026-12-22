@@ -1,4 +1,5 @@
-﻿#include "ui/BlockInspector.h"
+#include "ui/BlockInspector.h"
+#include "ui/UiHints.h"
 #include "ui/UiTheme.h"
 
 #include "diag/Log.h"
@@ -29,10 +30,11 @@ void BlockInspector::draw() {
 
     MapView::Picked p = MapView::getInstance().picked();
     if (!p.valid) {
-        ImGui::TextWrapped("先在地图右键选方块，或点下面按钮选中准星所指的方块。");
+        if (hints::inlineDesc()) ImGui::TextWrapped("先在地图右键选方块，或点下面按钮选中准星所指的方块。");
         if (ImGui::Button("选中准星所指的方块")) {
             MapView::getInstance().selectCrosshairBlock();
         }
+        hints::tipLast("先在地图右键选方块，或点此按钮选中准星所指的方块。");
         return;
     }
 
@@ -149,6 +151,7 @@ void BlockInspector::draw() {
                 if (ImGui::Button("重新读取##tree")) {
                     snap::requestBlock(info.x, info.y, info.z);
                 }
+                hints::tipLast("重新读取：重新采集该方块实体的最新 NBT（建议每次编辑前先点一次，避免用旧数据覆盖）");
                 std::string result = edit::lastResult();
                 if (!result.empty()) {
                     ImGui::SameLine();
@@ -162,7 +165,12 @@ void BlockInspector::draw() {
             }
             if (ImGui::BeginTabItem("SNBT 文本")) {
                 ImGui::TextUnformatted("高级：直接编辑 SNBT 文本（改完点写入）:");
-                ImGui::TextColored(UiTheme::getInstance().warnText(), "提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改。");
+                if (hints::inlineDesc()) {
+                    ImGui::TextColored(UiTheme::getInstance().warnText(), "提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改。");
+                } else {
+                    ImGui::SameLine();
+                    hints::hintIcon("提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改。", "##beRawHint");
+                }
                 ImGui::InputTextMultiline("##beNbtRaw", s_rawBuf, sizeof(s_rawBuf), ImVec2(-1, 220.0f));
                 if (ImGui::Button("写入 NBT##raw")) {
                     edit::Request r;
@@ -177,6 +185,7 @@ void BlockInspector::draw() {
                 if (ImGui::Button("重新读取##raw")) {
                     snap::requestBlock(info.x, info.y, info.z);
                 }
+                hints::tipLast("重新读取：重新采集该方块实体的最新 NBT（建议每次编辑前先点一次，避免用旧数据覆盖）");
                 std::string result = edit::lastResult();
                 if (!result.empty()) {
                     ImGui::SameLine();

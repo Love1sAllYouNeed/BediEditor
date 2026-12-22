@@ -1,4 +1,5 @@
-﻿#include "ui/BiomePanel.h"
+#include "ui/BiomePanel.h"
+#include "ui/UiHints.h"
 #include "ui/UiTheme.h"
 
 #include "ui/MapView.h"
@@ -85,9 +86,15 @@ void BiomePanel::draw() {
                 subN
             );
         }
-        ImGui::TextDisabled("将把选区内每一列的整列群系（所有 Y）改为下方所选群系。");
+        hints::tipLast("将把选区内每一列的整列群系（所有 Y）改为下方所选群系。");
+        hints::descLine("将把选区内每一列的整列群系（所有 Y）改为下方所选群系。");
     } else {
-        ImGui::TextColored(UiTheme::getInstance().errText(), "选区：无（右键拖动框选；Shift 加选 / Alt 减选；工具栏可切「新建/加选/减选」）");
+        if (hints::inlineDesc()) {
+            ImGui::TextColored(UiTheme::getInstance().errText(), "选区：无（右键拖动框选；Shift 加选 / Alt 减选；工具栏可切「新建/加选/减选」）");
+        } else {
+            ImGui::TextColored(UiTheme::getInstance().errText(), "选区：无");
+            hints::tipLast("右键拖动框选；Shift 加选 / Alt 减选；工具栏可切「新建/加选/减选」");
+        }
     }
 
     // ---- 当前群系（自动探测选中的方块）----
@@ -117,8 +124,14 @@ void BiomePanel::draw() {
         }
         ImGui::SameLine();
         if (ImGui::SmallButton("重新读取")) ops::requestBiomeProbe(pk.x, pk.y, pk.z, w.dimId);
+        hints::tipLast("重新读取该方块当前群系（选中的方块变化时会自动读取）");
     } else {
-        ImGui::TextDisabled("（先在地图右键点一个方块，可查看当前群系）");
+        if (hints::inlineDesc()) {
+            ImGui::TextDisabled("（先在地图右键点一个方块，可查看当前群系）");
+        } else {
+            ImGui::TextDisabled("当前群系：—");
+            hints::tipLast("先在地图右键点一个方块，即可查看该方块当前群系。");
+        }
     }
 
     ImGui::Separator();
@@ -128,12 +141,22 @@ void BiomePanel::draw() {
     static char s_search[64] = "";
     ImGui::SetNextItemWidth(220.0f);
     ImGui::InputText("搜索群系", s_search, sizeof(s_search));
-    ImGui::SameLine();
-    ImGui::TextDisabled("（共 %zu 个；按名称或 id 过滤）", list.size());
+    if (hints::inlineDesc()) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("（共 %zu 个；按名称或 id 过滤）", list.size());
+    } else {
+        hints::tipLast("按名称或 id 过滤；列表高度可拖动列表下方分隔条调整");
+        ImGui::SameLine();
+        std::string const searchHint = "按名称或 id 过滤；共 " + std::to_string(list.size())
+                                     + " 个群系。\n列表高度：拖动列表下方分隔条调整（也可在设置页 → 布局 → 群系列表高度）。";
+        hints::hintIcon(searchHint.c_str(), "##biomeSearchHint");
+    }
 
     static int s_selectedId = -1;
     std::string const query = toLower(std::string(s_search));
-    ImGui::BeginChild("##biomeList", ImVec2(-1.0f, 180.0f), true);
+    UiTheme& theme = UiTheme::getInstance();
+    float    listH = std::clamp(theme.settings().biomeListHeight, UiTheme::kMinBiomeListHeight, UiTheme::kMaxBiomeListHeight);
+    ImGui::BeginChild("##biomeList", ImVec2(-1.0f, listH), true);
     int shown = 0;
     for (auto const& b : list) {
         std::string const low   = toLower(b.name);
@@ -166,14 +189,47 @@ void BiomePanel::draw() {
     }
     ImGui::EndChild();
 
+    // ---- 群系列表高度拖拽分隔条 ----
+    {
+        ImVec2 const p0 = ImGui::GetCursorScreenPos();
+        float const  w  = ImGui::GetContentRegionAvail().x;
+        ImGui::InvisibleButton("##biomeListSplitter", ImVec2(w, 9.0f));
+        bool const hovered = ImGui::IsItemHovered();
+        bool const active  = ImGui::IsItemActive();
+        if (hovered || active) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+        if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+            theme.settings().biomeListHeight = 180.0f; // 双击恢复默认高度
+            theme.commit();
+        } else if (active) {
+            float const ny = std::clamp(listH + ImGui::GetIO().MouseDelta.y, UiTheme::kMinBiomeListHeight, UiTheme::kMaxBiomeListHeight);
+            if (ny != theme.settings().biomeListHeight) theme.settings().biomeListHeight = ny;
+        }
+        // 把手：三条短横线（悬停/拖动时主题色）
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        float const cx = p0.x + w * 0.5f;
+        ImVec4 const grip = (hovered || active) ? theme.accent() : ImGui::GetStyleColorVec4(ImGuiCol_Separator);
+        ImU32 const  gc   = ImGui::GetColorU32(grip);
+        for (int i = -1; i <= 1; ++i) {
+            float const gx = cx + static_cast<float>(i) * 7.0f;
+            dl->AddRectFilled(ImVec2(gx - 2.0f, p0.y + 3.5f), ImVec2(gx + 2.0f, p0.y + 5.2f), gc, 1.0f);
+        }
+        if (hovered && !active) hints::tooltip("拖动调整群系列表高度；双击恢复默认 180 px（也可在设置页 → 布局 → 群系列表高度调整）");
+        static bool s_listDragWasActive = false;
+        if (s_listDragWasActive && !active) theme.commit(); // 松手后保存
+        s_listDragWasActive = active;
+    }
+
     std::string targetName = "（未选择）";
     if (s_selectedId >= 0) targetName = ops::biomeName(s_selectedId);
     ImGui::Text("目标群系： %s（id %d）", targetName.c_str(), s_selectedId);
 
     static bool s_includeUnloaded = true;
     ImGui::Checkbox("同时修改未加载区块（直接改写 LevelDB 的 Data3D / Data2D）", &s_includeUnloaded);
-    ImGui::SameLine();
-    ImGui::TextDisabled("（已加载区块：改内存 + 存盘）");
+    hints::tipLast("勾选后连未加载区块也改写（直接写 LevelDB 的 Data3D/Data2D）；不勾选时只改已加载区块（改内存 + 存盘）。");
+    if (hints::inlineDesc()) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("（已加载区块：改内存 + 存盘）");
+    }
 
     bool const canApplyQt = sel.valid && s_selectedId >= 0 && !st.running;
     if (!canApplyQt) ImGui::BeginDisabled();
@@ -181,11 +237,14 @@ void BiomePanel::draw() {
         ops::requestBiomeFill(ops, s_selectedId, w.dimId, s_includeUnloaded);
     }
     if (!canApplyQt) ImGui::EndDisabled();
-    ImGui::SameLine();
-    ImGui::TextDisabled("（整列所有 Y；重新加载区块 / 重进世界后生效）");
+    hints::tipLast("将选区每一列的整列群系（所有 Y）改为目标群系；重新加载区块 / 重进世界后生效。");
+    if (hints::inlineDesc()) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("（整列所有 Y；重新加载区块 / 重进世界后生效）");
+    }
 
     ImGui::Separator();
-    ImGui::TextDisabled("群系编辑机制与限制详见「关于」页。");
+    if (hints::inlineDesc()) ImGui::TextDisabled("群系编辑机制与限制详见「关于」页。");
 }
 
 } // namespace bedieditor

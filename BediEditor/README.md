@@ -1,12 +1,12 @@
-﻿# BediEditor 1.2.0
+﻿# BediEditor 1.3.0
 
 Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 模组，ImGui 界面）。
 功能对齐 BedrockMap：地图、群系编辑、HSA（结构刷怪点）、区块复制粘贴、结构导出/导入、
-方块实体 / 实体 / 玩家 NBT 编辑；界面设置（深/浅色、主题色、字号、不透明度、动画、顶部导航栏）。
+方块实体 / 实体 / 玩家 NBT 编辑；界面设置（深/浅色、主题色、字号、不透明度、动画、导航栏、页面描述、提示框、布局）。
 
 - **兼容版本**：Minecraft **1.26.60.x** + LeviLamina Client **26.60.x**
-  （1.26.51 兼容分支见 `../26.51`，对应发布包 `BediEditor-v1.2.0-mc1.26.51-ll26.51.9.zip`）
-- 本版 DLL SHA-256：`93E6B75AE3CF66311359A99EFF8C90832641219894C89357552D89E2C45A89D2`
+  （1.26.51 兼容分支见 `../26.51`，对应发布包 `BediEditor-v1.3.0-mc1.26.51-ll26.51.9.zip`）
+- 本版 DLL SHA-256：`149051EEF2BDB36FDEB76513183E671B0DAA10CBFBEAB154229D217715A5F31D`
 
 ## 安装
 

@@ -1,4 +1,5 @@
-﻿#include "ui/StructurePanel.h"
+#include "ui/StructurePanel.h"
+#include "ui/UiHints.h"
 #include "ui/UiTheme.h"
 
 #include "ui/MapView.h"
@@ -49,7 +50,13 @@ void StructurePanel::draw() {
     static int  s_y2 = 319;
     static char s_name[128] = {};
 
-    ImGui::TextUnformatted("选区（在「地图」页签右键拖动框选；或用「准星方块」定位）：");
+    if (hints::inlineDesc()) {
+        ImGui::TextUnformatted("选区（在「地图」页签右键拖动框选；或用「准星方块」定位）：");
+    } else {
+        ImGui::TextUnformatted("选区：");
+        ImGui::SameLine();
+        hints::hintIcon("在「地图」页签右键拖动框选；或用「准星方块」定位（选中的方块会作为 1×1 列）。", "##structSelHint");
+    }
     if (sel.valid) {
         ImGui::Text(
             "  X: %d .. %d   Z: %d .. %d   （%d × %d 格）",
@@ -170,7 +177,7 @@ void StructurePanel::draw() {
     }
 
     ImGui::Separator();
-    ImGui::TextDisabled("结构格式与导出/导入限制详见「关于」页。");
+    if (hints::inlineDesc()) ImGui::TextDisabled("结构格式与导出/导入限制详见「关于」页。");
 }
 
 } // namespace bedieditor

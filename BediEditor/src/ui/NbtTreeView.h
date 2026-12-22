@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <mc/deps/nbt/CompoundTag.h>
 
@@ -159,6 +159,13 @@ private:
     std::vector<Snapshot>   mRedo;
     bool                    mPendingEditSnapshot = false;
     CompoundTag             mPendingEditRoot;
+
+    // ---- 平滑滚动（NBT 树滚轮缓动）----
+    bool  mScrollActive = false;
+    float mScrollShown  = 0.0f; // 当前显示滚动位置
+    float mScrollTarget = 0.0f; // 目标滚动位置
+    float mLastScroll   = 0.0f; // 上一帧结束时的滚动位置
+    float mLastScrollMax = 0.0f; // 上一帧树的可滚动最大距离
 
     // ---- 多选 / 右键 ----
     std::set<std::string>  mSelected;

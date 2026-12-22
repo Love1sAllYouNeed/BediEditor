@@ -1,4 +1,4 @@
-#include "ui/EditorWindow.h"
+﻿#include "ui/EditorWindow.h"
 
 #include "helper/InputHandler.h"
 #include "ui/BiomePanel.h"
@@ -9,6 +9,7 @@
 #include "ui/PlayerPanel.h"
 #include "ui/SettingsPanel.h"
 #include "ui/StructurePanel.h"
+#include "ui/UiHints.h"
 #include "ui/UiTheme.h"
 #include "world/ChunkOps.h"
 #include "world/WorldData.h"
@@ -42,7 +43,7 @@ void EditorWindow::draw() {
         } else {
             mOpenTime = static_cast<float>(ImGui::GetTime()); // 打开动画起点
             // 内容区也做淡入（覆盖地图画布/子窗口等自绘内容；窗口框架由 style.Alpha 淡入）
-            mPageFade = UiTheme::getInstance().animations() ? 0.0f : 1.0f;
+            mPageFade = UiTheme::getInstance().animPage() ? 0.0f : 1.0f;
         }
         s_wasOpen = mOpen;
     }
@@ -52,7 +53,7 @@ void EditorWindow::draw() {
     // 窗口淡入动画（界面动画开启时约 0.20s；关闭时直接显示）
     float const now    = static_cast<float>(ImGui::GetTime());
     float       openA  = 1.0f;
-    if (UiTheme::getInstance().animations()) {
+    if (UiTheme::getInstance().animPage()) {
         float const t = std::clamp((now - mOpenTime) / 0.20f, 0.0f, 1.0f);
         openA         = 1.0f - std::pow(1.0f - t, 3.0f); // easeOutCubic
     }
@@ -69,7 +70,7 @@ void EditorWindow::draw() {
     }
 
     if (ImGui::BeginMenuBar()) {
-        ImGui::TextUnformatted("BediEditor 1.2.0");
+        ImGui::TextUnformatted("BediEditor 1.3.0");
         ImGui::EndMenuBar();
     }
 
@@ -131,7 +132,7 @@ int navHitTest(float mx, float const* xs, float const* ws, float gap, int count,
 void EditorWindow::setPage(int page) {
     if (page < 0 || page >= kPageCount || page == mPage) return;
     mPage     = page;
-    mPageFade = UiTheme::getInstance().animations() ? 0.0f : 1.0f;
+    mPageFade = UiTheme::getInstance().animPage() ? 0.0f : 1.0f;
 }
 
 void EditorWindow::drawPage() {
@@ -155,7 +156,7 @@ void EditorWindow::drawPage() {
 void EditorWindow::drawPageFadeOverlay(float topX, float topY) {
     UiTheme& theme = UiTheme::getInstance();
     if (mPageFade >= 1.0f) return;
-    if (!theme.animations() || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) {
+    if (!theme.animPage() || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) {
         mPageFade = 1.0f;
         return;
     }
@@ -249,7 +250,7 @@ void EditorWindow::drawPillNav() {
     // 胶囊滑动动画
     float const targetX = rectX[mPage];
     float const targetW = widths[mPage];
-    if (!mPillInit || !theme.animations()) {
+    if (!mPillInit || !theme.animNav()) {
         mPillX    = targetX;
         mPillW    = targetW;
         mPillInit = true;
@@ -402,8 +403,17 @@ void EditorWindow::drawMapTab() {
         modeBtn("新建", MapView::SelMode::Replace);
         modeBtn("加选", MapView::SelMode::Add);
         modeBtn("减选", MapView::SelMode::Subtract);
-        ImGui::SameLine();
-        ImGui::TextDisabled("右键拖动框选（Shift 加选 / Alt 减选）· 右键点选方块 · 双击右键选整区块 · Ctrl+右键多点 · 左键拖动平移 · 滚轮缩放");
+        if (hints::inlineDesc()) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("右键拖动框选（Shift 加选 / Alt 减选）· 右键点选方块 · 双击右键选整区块 · Ctrl+右键多点 · 左键拖动平移 · 滚轮缩放");
+        } else {
+            ImGui::SameLine();
+            hints::hintIcon(
+                "鼠标：左键拖动平移；滚轮以鼠标为中心缩放；右键点选方块；右键双击选整区块；"
+                "右键拖动框选（新建/加选/减选，Shift 临时加选 / Alt 临时减选）；Ctrl+右键多点选择。",
+                "##mapMouseHint"
+            );
+        }
     }
 
     auto sel = map.selection();
@@ -418,7 +428,12 @@ void EditorWindow::drawMapTab() {
             ImGui::Text("选区（%s）：X %d .. %d   Z %d .. %d（区域较大）", modeName, sel.x1, sel.x2, sel.z1, sel.z2);
         }
     } else {
-        ImGui::TextDisabled("尚未选区：右键拖动框选（当前模式「%s」，Shift 临时加选 / Alt 临时减选）；双击右键选整区块；Ctrl+右键逐个点多选（详见「关于」）。", modeName);
+        if (hints::inlineDesc()) {
+            ImGui::TextDisabled("尚未选区：右键拖动框选（当前模式「%s」，Shift 临时加选 / Alt 临时减选）；双击右键选整区块；Ctrl+右键逐个点多选（详见「关于」）。", modeName);
+        } else {
+            ImGui::TextDisabled("尚未选区");
+            hints::tipLast("右键拖动框选（当前模式可切「新建/加选/减选」，Shift 临时加选 / Alt 临时减选）；双击右键选整区块；Ctrl+右键逐个点多选。");
+        }
     }
 
     if (!world().inWorld) {
@@ -442,7 +457,7 @@ void EditorWindow::drawInspectorTab() {
 }
 
 void EditorWindow::drawAboutTab() {
-    ImGui::TextUnformatted("BediEditor 1.2.0");
+    ImGui::TextUnformatted("BediEditor 1.3.0");
     ImGui::TextUnformatted("游戏内世界编辑器（LeviLamina Client），功能对齐 BedrockMap。");
     ImGui::Separator();
 
@@ -450,12 +465,23 @@ void EditorWindow::drawAboutTab() {
         ImGui::TextWrapped(
             "「设置」页：深色 / 浅色模式（切换时整套配色约 0.25s 平滑渐变）、主题颜色（8 个预设 + 自定义取色，切换同样渐变）、"
             "字体大小（14–24 px，默认 18，松手后重建微软雅黑字体图集）、背景不透明度（30%%–100%%，作用于窗口 / 面板 / 弹窗 / 标题栏）、"
-            "顶部导航栏样式（胶囊导航 / 经典页签）、界面动画开关（窗口淡入、主题渐变、页面切换淡入、导航胶囊滑动、地图平滑缩放与跟随、"
-            "选框流动虚线、「已修改」闪烁提示；关闭后全部立即到位、虚线静止、页面无淡入）。设置即时生效并自动保存到 mods/BediEditor/ui.json。"
+            "顶部导航栏样式（胶囊导航 / 经典页签）、页面描述模式（保留文字描述 / 精简为悬停提示）、提示框背景不透明度、群系列表高度、界面动画。"
+            "设置即时生效并自动保存到 mods/BediEditor/ui.json。"
+        );
+        ImGui::TextWrapped(
+            "页面描述：默认「精简为悬停提示」——隐藏各页/各设置项旁的大段说明文字，改为鼠标悬停相关控件或 “(?)” 图标时显示提示；"
+            "“提示框背景不透明度”只影响悬停提示框（30%%–100%%，默认 96%%），不影响右键菜单/弹窗。切到「保留文字描述」则恢复原内联说明样式。"
+        );
+        ImGui::TextWrapped(
+            "界面动画：可逐项开关——主题/主题色渐变、页面/窗口淡入、导航胶囊滑动、地图平滑缩放/跟随、选框流动虚线、「已修改」闪烁提示、NBT 树平滑滚动；"
+            "总开关关闭时全部动画关闭（各分项状态保留）。"
         );
         ImGui::TextWrapped(
             "顶部导航栏：两种样式都支持「点击」或「按住鼠标左右拖动」切换页面；胶囊导航为圆角轨道 + 主题色胶囊高亮（高亮胶囊会滑动到新位置），"
             "经典页签为原 TabBar 风格（圆角上沿 + 主题色上划线）。页面切换时内容区域淡入（约 0.18s），不会瞬间硬切。"
+        );
+        ImGui::TextWrapped(
+            "群系列表高度：在「群系」页拖动列表下方分隔条即可调整（80–600 px；双击恢复 180 px），也可在设置页「布局」里拖动滑块，值会随设置保存。"
         );
         ImGui::TextWrapped(
             "全部界面（地图工具栏、各功能页、NBT 树、设置页、关于页）的文字颜色/按钮/选中行/页签/提示色都跟随深色·浅色与主题色；"
@@ -595,7 +621,7 @@ void EditorWindow::drawAboutTab() {
         ImGui::TextWrapped(
             "参考：bedrock-dev/BedrockMap（功能与格式）、bedrock-level（LevelDB / HSA / mcstructure 格式）、"
             "CoralFans-Dev/CoralMap（DX11 / ImGui 接入，CC0）、LeviLamina（加载器）。"
-            "BediEditor 1.2.0，MIT 许可。"
+            "BediEditor 1.3.0，MIT 许可。"
         );
     }
 }

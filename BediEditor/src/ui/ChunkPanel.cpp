@@ -1,4 +1,5 @@
-﻿#include "ui/ChunkPanel.h"
+#include "ui/ChunkPanel.h"
+#include "ui/UiHints.h"
 #include "ui/UiTheme.h"
 
 #include "ui/MapView.h"
@@ -106,8 +107,11 @@ void ChunkPanel::draw() {
     ImGui::SameLine();
     static bool s_withHsa = true;
     ImGui::Checkbox("粘贴时同时复制 HSA", &s_withHsa);
-    ImGui::SameLine();
-    ImGui::TextDisabled("（HSA 相对位置不变，替换目标原有 HSA；玩家不会被复制）");
+    hints::tipLast("HSA 相对位置不变，替换目标原有 HSA；玩家不会被复制。");
+    if (hints::inlineDesc()) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("（HSA 相对位置不变，替换目标原有 HSA；玩家不会被复制）");
+    }
 
     // ---- 复制 / 粘贴 ----
     if (ImGui::Button("复制当前区块（16×16 全高）")) {
@@ -149,15 +153,23 @@ void ChunkPanel::draw() {
         if (ImGui::Button("加载到剪贴板") && s_selFile >= 0 && s_selFile < static_cast<int>(cfiles.size())) {
             ops::requestClipboardLoad(cfiles[s_selFile]);
         }
-        ImGui::SameLine();
-        ImGui::TextDisabled("加载后点上面「粘贴到…」");
+        hints::tipLast("加载到剪贴板后，点上面「粘贴到当前区块 / 粘贴到玩家所在区块」");
+        if (hints::inlineDesc()) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("加载后点上面「粘贴到…」");
+        }
     }
 
     // ---- HSA 编辑 ----
     ImGui::Separator();
     ImGui::TextUnformatted("HSA（硬编码出生区域 / 结构刷怪点）编辑：");
-    ImGui::SameLine();
-    ImGui::TextDisabled("（机制与刷新点规则见「关于」页）");
+    if (hints::inlineDesc()) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("（机制与刷新点规则见「关于」页）");
+    } else {
+        ImGui::SameLine();
+        hints::hintIcon("HSA 机制、刷新点规则、复制粘贴与各类限制详见「关于」页。", "##hsaHelp");
+    }
     if (ImGui::Button("读取当前区块 HSA")) {
         if (haveCur) ops::requestHsaRead(curCx, curCz, w.dimId);
     }
@@ -165,8 +177,11 @@ void ChunkPanel::draw() {
     if (ImGui::Button("扫描附近 HSA（半径 8）")) {
         if (haveCur) ops::requestHsaScan(curCx, curCz, w.dimId, 8);
     }
-    ImGui::SameLine();
-    ImGui::TextDisabled("（来源：LevelDB 57 号键 / 区块内存）");
+    hints::tipLast("扫描附近含 HSA 的区块（半径 8 区块）；数据来源：LevelDB 57 号键 / 区块内存。");
+    if (hints::inlineDesc()) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("（来源：LevelDB 57 号键 / 区块内存）");
+    }
 
     // 扫描结果：列出附近含 HSA 的区块，一键选中并读取
     static uint64_t                      s_scanSeen = 0;
@@ -232,7 +247,12 @@ void ChunkPanel::draw() {
                 halfClamp * 2
             );
         } else {
-            ImGui::TextDisabled("（先在地图右键点一个方块 / 用「准星方块」选中位置）");
+            if (hints::inlineDesc()) {
+                ImGui::TextDisabled("（先在地图右键点一个方块 / 用「准星方块」选中位置）");
+            } else {
+                ImGui::TextDisabled("（未选中位置）");
+                hints::tipLast("先在地图右键点一个方块，或用「准星方块」选中位置。");
+            }
         }
 
         // 地图多点选择（Ctrl+右键）→ 批量添加刷怪点
@@ -253,7 +273,11 @@ void ChunkPanel::draw() {
                 ImGui::SameLine();
                 if (ImGui::SmallButton("清除多选")) map.clearMulti();
             } else {
-                ImGui::TextDisabled("（Ctrl+右键点击地图可多选方块，再点取消）");
+                if (hints::inlineDesc()) {
+                    ImGui::TextDisabled("（Ctrl+右键点击地图可多选方块，再点取消）");
+                } else {
+                    hints::hintIcon("Ctrl+右键点击地图可多选方块；再点已选方块取消。批量添加 HSA 会给每个多选方块加一个刷新点。", "##multiPickHint");
+                }
             }
         }
 
@@ -276,8 +300,11 @@ void ChunkPanel::draw() {
                 ops::requestHsaBatchAdd(bx1, bz1, bx2, bz2, w.dimId, selTypeVal, s_replace);
             }
         }
-        ImGui::SameLine();
-        ImGui::TextDisabled("（满区块；刷新点 = 区块中心地表上方一格）");
+        hints::tipLast("给选区覆盖的每个区块添加整区块 HSA（满区块）；刷新点 = 区块中心地表上方一格。");
+        if (hints::inlineDesc()) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("（满区块；刷新点 = 区块中心地表上方一格）");
+        }
     }
 
     ops::HsaState hsa = ops::hsa();
@@ -390,7 +417,7 @@ void ChunkPanel::draw() {
     }
 
     ImGui::Separator();
-    ImGui::TextDisabled("HSA 机制、刷新点规则、复制粘贴与各类限制详见「关于」页。");
+    if (hints::inlineDesc()) ImGui::TextDisabled("HSA 机制、刷新点规则、复制粘贴与各类限制详见「关于」页。");
 }
 
 } // namespace bedieditor

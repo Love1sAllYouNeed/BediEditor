@@ -11,11 +11,22 @@ namespace bedieditor {
 struct UiSettings {
     float fontSize   = 18.0f;                        // 字号 px（14..24；松手后重建字体图集）
     bool  dark       = true;                         // true=深色 / false=浅色
-    bool  animations = true;                         // 窗口淡入、主题渐变、页面淡入、导航滑块、地图平滑缩放/跟随、选框流动、闪烁提示
+    bool  animations = true;                         // 界面动画总开关（关闭后以下各项全部关闭）
+    // ---- 各项动画细分开关（受 animations 总开关约束）----
+    bool  animTheme  = true;                         // 深/浅色、主题色、背景不透明度渐变
+    bool  animPage   = true;                         // 页面切换淡入 / 窗口淡入
+    bool  animNav    = true;                         // 导航高亮胶囊滑动
+    bool  animMap    = true;                         // 地图平滑缩放 / 平滑跟随
+    bool  animMarch  = true;                         // 选框流动虚线
+    bool  animBlink  = true;                         // 「已修改（未写入）」闪烁
+    bool  animScroll = true;                         // NBT 树平滑滚动
     int   accentIdx  = 0;                            // 主题色：0..7 预设；kCustomAccentIndex=自定义
     float accentRgb[3] = {0.26f, 0.62f, 0.96f};      // 自定义主题色（0..1）
     float bgOpacity  = 0.94f;                        // 窗口/面板/弹窗背景不透明度（0.30..1.00）
+    float tooltipOpacity = 0.96f;                    // 悬停提示框背景不透明度（0.30..1.00）
     int   navStyle   = 1;                            // 顶部导航栏：0=经典页签，1=胶囊导航（可点击/拖动切换）
+    int   descMode   = 1;                            // 页面描述：0=保留控件旁文字描述，1=精简（移入悬停提示）
+    float biomeListHeight = 180.0f;                  // 群系列表高度（可在群系页拖动分隔条调整；80..600）
 };
 
 // 全局界面主题：样式配色（深/浅色 + 主题色 + 背景不透明度）、字体大小、界面动画开关、设置持久化。
@@ -29,6 +40,10 @@ public:
     static constexpr int kCustomAccentIndex = kAccentPresetCount;
     static constexpr int kNavStyleClassic   = 0;
     static constexpr int kNavStylePill      = 1;
+    static constexpr int kDescModeInline    = 0; // 保留页面文字描述
+    static constexpr int kDescModeCompact   = 1; // 精简：描述移入悬停提示
+    static constexpr float kMinBiomeListHeight = 80.0f;
+    static constexpr float kMaxBiomeListHeight = 600.0f;
 
     static char const* accentPresetName(int index);
     static ImVec4      accentPresetColor(int index);
@@ -56,7 +71,15 @@ public:
     // ---- 查询（其他界面用）----
     bool  dark() const { return mDarkMix > 0.5f; }   // 当前实际显示的模式（主题渐变过程中取中间值）
     bool  darkTarget() const { return mSettings.dark; }
-    bool  animations() const { return mSettings.animations; }
+    bool  animations() const { return mSettings.animations; }        // 总开关
+    bool  animTheme() const { return mSettings.animations && mSettings.animTheme; }
+    bool  animPage() const { return mSettings.animations && mSettings.animPage; }
+    bool  animNav() const { return mSettings.animations && mSettings.animNav; }
+    bool  animMap() const { return mSettings.animations && mSettings.animMap; }
+    bool  animMarch() const { return mSettings.animations && mSettings.animMarch; }
+    bool  animBlink() const { return mSettings.animations && mSettings.animBlink; }
+    bool  animScroll() const { return mSettings.animations && mSettings.animScroll; }
+    bool  compactHints() const { return mSettings.descMode == kDescModeCompact; }
     float darkMix() const { return mDarkMix; }
     float time() const { return static_cast<float>(ImGui::GetTime()); }
     float dt() const;

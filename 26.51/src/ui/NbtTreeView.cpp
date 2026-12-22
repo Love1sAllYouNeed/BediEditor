@@ -1,6 +1,7 @@
-﻿#include "ui/NbtTreeView.h"
+#include "ui/NbtTreeView.h"
 
 #include "diag/Log.h"
+#include "ui/UiHints.h"
 #include "ui/UiTheme.h"
 
 #include <ll/api/mod/NativeMod.h>
@@ -484,6 +485,9 @@ bool NbtTreeView::loadFromSnbt(std::string_view snbt) {
     mUndo.clear();
     mRedo.clear();
     mPendingEditSnapshot = false;
+    mLastScrollMax = 0.0f;
+    mScrollActive = false;
+    mScrollShown = mScrollTarget = mLastScroll = 0.0f;
     mBufs.clear();
     mSelected.clear();
     mCtxPath.clear();
@@ -510,6 +514,9 @@ void NbtTreeView::clear() {
     mUndo.clear();
     mRedo.clear();
     mPendingEditSnapshot = false;
+    mLastScrollMax = 0.0f;
+    mScrollActive = false;
+    mScrollShown = mScrollTarget = mLastScroll = 0.0f;
     mBufs.clear();
     mSelected.clear();
     mCtxPath.clear();
@@ -1606,14 +1613,15 @@ void NbtTreeView::draw() {
     bool const searching = mSearch[0] != 0;
 
     // 提示：NBT 可能被游戏/其它操作改动，建议每次编辑前先重新读取，避免用旧数据覆盖
-    ImGui::TextColored(UiTheme::getInstance().warnText(), "提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改 / 写入。");
-    {
+    char const* const kReadHint = "提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改 / 写入。";
+    char const* const kKeyHint  =
+        "快捷键：Ctrl+Z 撤销 · Ctrl+Y / Ctrl+Shift+Z 重做 · Ctrl+C 复制 · Ctrl+X 剪切 · Ctrl+V 粘贴 · Delete 删除"
+        "（先右键点选 / 按住右键拖动刷选节点；Ctrl+V 粘贴到当前右键目标：Compound 子项按同名覆盖，List 末尾追加元素）。";
+    if (hints::inlineDesc()) {
+        ImGui::TextColored(UiTheme::getInstance().warnText(), "%s", kReadHint);
         ImVec4 const dis = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
         ImGui::PushStyleColor(ImGuiCol_Text, dis);
-        ImGui::TextWrapped(
-            "快捷键：Ctrl+Z 撤销 · Ctrl+Y / Ctrl+Shift+Z 重做 · Ctrl+C 复制 · Ctrl+X 剪切 · Ctrl+V 粘贴 · Delete 删除"
-            "（先右键点选 / 按住右键拖动刷选节点；Ctrl+V 粘贴到当前右键目标：Compound 子项按同名覆盖，List 末尾追加元素）。"
-        );
+        ImGui::TextWrapped("%s", kKeyHint);
         ImGui::PopStyleColor();
     }
 
@@ -1631,19 +1639,23 @@ void NbtTreeView::draw() {
     if (ImGui::Button("撤销##nbtUndo")) doUndo();
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip("%s", mUndo.empty() ? "没有可撤销的操作" : ("撤销：" + mUndo.back().label + "（Ctrl+Z）").c_str());
+        hints::tooltip(mUndo.empty() ? "没有可撤销的操作" : ("撤销：" + mUndo.back().label + "（Ctrl+Z）").c_str());
     }
     ImGui::SameLine();
     ImGui::BeginDisabled(mRedo.empty());
     if (ImGui::Button("重做##nbtRedo")) doRedo();
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip("%s", mRedo.empty() ? "没有可重做的操作" : ("重做：" + mRedo.back().label + "（Ctrl+Y / Ctrl+Shift+Z）").c_str());
+        hints::tooltip(mRedo.empty() ? "没有可重做的操作" : ("重做：" + mRedo.back().label + "（Ctrl+Y / Ctrl+Shift+Z）").c_str());
+    }
+    if (UiTheme::getInstance().compactHints()) {
+        ImGui::SameLine();
+        hints::hintIcon((std::string(kReadHint) + "\n\n" + kKeyHint).c_str(), "##nbtReadHint");
     }
     if (mDirty) {
         ImGui::SameLine();
         ImVec4 c = UiTheme::getInstance().warnText();
-        if (UiTheme::getInstance().animations()) {
+        if (UiTheme::getInstance().animBlink()) {
             // 未写入提示闪烁（界面动画开启时）
             c.w = 0.55f + 0.45f * (0.5f + 0.5f * std::sin(UiTheme::getInstance().time() * 4.0f));
         }
@@ -1659,11 +1671,57 @@ void NbtTreeView::draw() {
     }
     ImGui::Separator();
 
+    // ---- 平滑滚动（设置：界面动画 → NBT 树平滑滚动）：滚轮缓动到目标位置 ----
+    // SetScrollY 在下一帧才生效；这里用 SetNextWindowScroll 在 BeginChild 前指定本帧位置，
+    // 避免 ImGui 先把滚轮量硬跳一帧、再被缓动拉回。
+    bool  smoothScroll    = UiTheme::getInstance().animScroll();
+    bool  applyNextScroll = false;
+    {
+        ImGuiIO& io = ImGui::GetIO();
+        bool const wheelNow = smoothScroll && mTreeHovered && io.MouseWheel != 0.0f && !io.WantTextInput
+                           && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup);
+        if (smoothScroll) {
+            if (wheelNow) {
+                if (!mScrollActive) {
+                    mScrollActive = true;
+                    mScrollShown  = mLastScroll;
+                    mScrollTarget = mLastScroll;
+                }
+                mScrollTarget = std::clamp(mScrollTarget - io.MouseWheel * (ImGui::GetFontSize() * 3.0f), 0.0f, mLastScrollMax);
+            } else if (mScrollActive && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+                // 按住左键（拖滚动条 / 点节点 / 展开折叠）：让位给原生滚动
+                mScrollActive = false;
+            }
+            if (mScrollActive) {
+                mScrollTarget = std::clamp(mScrollTarget, 0.0f, mLastScrollMax);
+                float const k = 1.0f - std::exp(-UiTheme::getInstance().dt() * 14.0f);
+                mScrollShown += (mScrollTarget - mScrollShown) * k;
+                if (std::fabs(mScrollTarget - mScrollShown) < 0.35f) {
+                    mScrollShown  = mScrollTarget;
+                    mScrollActive = false;
+                }
+                mScrollShown    = std::clamp(mScrollShown, 0.0f, mLastScrollMax);
+                applyNextScroll = true;
+                ImGui::SetNextWindowScroll(ImVec2(0.0f, mScrollShown));
+            }
+        } else {
+            mScrollActive = false;
+        }
+    }
+
     // ---- 树 ----
     ImGui::BeginChild("nbtTree", ImVec2(0, 0), ImGuiChildFlags_Borders);
     mTreeHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)
                 && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup);
     mRowHoveredThisFrame = false;
+    {
+        // 记录本帧实际滚动位置（下一帧缓动基准）；未在缓动时跟随 ImGui 原生滚动
+        float const actual = ImGui::GetScrollY();
+        mLastScroll        = actual;
+        if (!smoothScroll || (!mScrollActive && !applyNextScroll)) {
+            mScrollShown = mScrollTarget = actual;
+        }
+    }
     if (mRightDragActive && !ImGui::IsMouseDown(ImGuiMouseButton_Right)
         && !ImGui::IsMouseReleased(ImGuiMouseButton_Right)) {
         mRightDragActive = false; // 丢失了松开事件（如失焦）
@@ -1689,6 +1747,7 @@ void NbtTreeView::draw() {
         mRightDragActive = false;
         mCtxPopupPending = true;
     }
+    mLastScrollMax = std::max(0.0f, ImGui::GetScrollMaxY());
     ImGui::EndChild();
 
     // ---- 上下文菜单 ----
