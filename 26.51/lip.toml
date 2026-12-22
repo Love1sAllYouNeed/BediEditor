@@ -4,7 +4,7 @@ tooth = "github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor"
 [info]
 name = "BediEditor"
 description = "In-game world editor for Minecraft Bedrock (LeviLamina Client)"
-version = "1.1.0"
+version = "1.2.0"
 license = "MIT"
 
 dependencies = { "github.com/LiteLDev/LeviLamina" = ">=26.51.0 <26.52.0" }

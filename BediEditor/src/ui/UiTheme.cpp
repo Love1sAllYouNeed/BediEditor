@@ -1,4 +1,4 @@
-﻿#include "ui/UiTheme.h"
+#include "ui/UiTheme.h"
 
 #include "diag/Log.h"
 
@@ -81,6 +81,19 @@ void UiTheme::clampSettings() {
     for (int i = 0; i < 3; ++i) {
         mSettings.accentRgb[i] = std::clamp(mSettings.accentRgb[i], 0.0f, 1.0f);
     }
+    mSettings.navStyle = std::clamp(mSettings.navStyle, 0, 1);
+}
+
+// 把“显示值”（主题渐变动画用）立即对齐到当前目标设置（载入/首帧/动画关闭时）
+void UiTheme::snapShownToTarget() {
+    mDarkMix = mSettings.dark ? 1.0f : 0.0f;
+    ImVec4 const a = mSettings.accentIdx >= 0 && mSettings.accentIdx < kAccentPresetCount
+                         ? accentPresetColor(mSettings.accentIdx)
+                         : ImVec4(mSettings.accentRgb[0], mSettings.accentRgb[1], mSettings.accentRgb[2], 1.0f);
+    mShownAccent[0] = a.x;
+    mShownAccent[1] = a.y;
+    mShownAccent[2] = a.z;
+    mShownOpacity   = mSettings.bgOpacity;
 }
 
 void UiTheme::load() {
@@ -102,6 +115,7 @@ void UiTheme::load() {
                         }
                     }
                     if (j.contains("bgOpacity") && j["bgOpacity"].is_number()) mSettings.bgOpacity = j["bgOpacity"].get<float>();
+                    if (j.contains("navStyle") && j["navStyle"].is_number_integer()) mSettings.navStyle = j["navStyle"].get<int>();
                     diag::log("UiTheme: loaded settings from %s", path.c_str());
                 }
             }
@@ -110,6 +124,7 @@ void UiTheme::load() {
         }
     }
     clampSettings();
+    snapShownToTarget(); // 启动时直接呈现已保存的主题，不做渐变
     mLoaded = true;
 }
 
@@ -125,6 +140,7 @@ void UiTheme::save() {
         j["accentIdx"]  = mSettings.accentIdx;
         j["accent"]     = {mSettings.accentRgb[0], mSettings.accentRgb[1], mSettings.accentRgb[2]};
         j["bgOpacity"]  = mSettings.bgOpacity;
+        j["navStyle"]   = mSettings.navStyle;
         std::filesystem::path p(path);
         if (p.has_parent_path()) std::filesystem::create_directories(p.parent_path());
         std::ofstream f(p, std::ios::binary | std::ios::trunc);
@@ -178,28 +194,28 @@ float UiTheme::dt() const {
 }
 
 ImVec4 UiTheme::accent() const {
-    if (mSettings.accentIdx >= 0 && mSettings.accentIdx < kAccentPresetCount) return accentPresetColor(mSettings.accentIdx);
-    return ImVec4(mSettings.accentRgb[0], mSettings.accentRgb[1], mSettings.accentRgb[2], 1.0f);
+    return ImVec4(mShownAccent[0], mShownAccent[1], mShownAccent[2], 1.0f);
 }
 
 ImVec4 UiTheme::accentText() const {
     return luminance(accent()) > 0.62f ? ImVec4(0.075f, 0.085f, 0.105f, 1.0f) : ImVec4(0.985f, 0.99f, 1.0f, 1.0f);
 }
 
+// 文字色随深/浅色渐变平滑过渡（避免切主题时提示色硬跳）
 ImVec4 UiTheme::warnText() const {
-    return mSettings.dark ? ImVec4(1.00f, 0.82f, 0.35f, 1.0f) : ImVec4(0.72f, 0.38f, 0.02f, 1.0f);
+    return mix4(ImVec4(0.72f, 0.38f, 0.02f, 1.0f), ImVec4(1.00f, 0.82f, 0.35f, 1.0f), mDarkMix);
 }
 
 ImVec4 UiTheme::okText() const {
-    return mSettings.dark ? ImVec4(0.55f, 0.90f, 0.55f, 1.0f) : ImVec4(0.07f, 0.48f, 0.16f, 1.0f);
+    return mix4(ImVec4(0.07f, 0.48f, 0.16f, 1.0f), ImVec4(0.55f, 0.90f, 0.55f, 1.0f), mDarkMix);
 }
 
 ImVec4 UiTheme::errText() const {
-    return mSettings.dark ? ImVec4(1.00f, 0.45f, 0.45f, 1.0f) : ImVec4(0.74f, 0.10f, 0.10f, 1.0f);
+    return mix4(ImVec4(0.74f, 0.10f, 0.10f, 1.0f), ImVec4(1.00f, 0.45f, 0.45f, 1.0f), mDarkMix);
 }
 
 ImVec4 UiTheme::mutedText() const {
-    return mSettings.dark ? ImVec4(0.60f, 0.63f, 0.70f, 1.0f) : ImVec4(0.40f, 0.43f, 0.49f, 1.0f);
+    return mix4(ImVec4(0.40f, 0.43f, 0.49f, 1.0f), ImVec4(0.60f, 0.63f, 0.70f, 1.0f), mDarkMix);
 }
 
 ImU32 UiTheme::accentU32(float alpha) const {
@@ -209,7 +225,7 @@ ImU32 UiTheme::accentU32(float alpha) const {
 }
 
 ImU32 UiTheme::selectionRowColor() const {
-    return accentU32(mSettings.dark ? 0.30f : 0.24f);
+    return accentU32(0.24f + 0.06f * mDarkMix);
 }
 
 void UiTheme::pushAccentButton() {
@@ -229,23 +245,28 @@ void UiTheme::popAccentButton() { ImGui::PopStyleColor(4); }
 void UiTheme::applyStyle() {
     ImGuiStyle& s = ImGui::GetStyle();
 
-    bool const  dark   = mSettings.dark;
-    float const op     = mSettings.bgOpacity;
+    float const  dm  = std::clamp(mDarkMix, 0.0f, 1.0f);       // 0=浅色 1=深色（渐变中为中间值）
+    float const  op  = std::clamp(mShownOpacity, 0.30f, 1.00f);
     ImVec4 const acc = accent();
     ImVec4 const white(1.0f, 1.0f, 1.0f, 1.0f);
 
-    ImVec4 const bg0   = dark ? ImVec4(0.062f, 0.068f, 0.086f, 1.0f) : ImVec4(0.930f, 0.938f, 0.952f, 1.0f);
-    ImVec4 const panel = dark ? ImVec4(0.105f, 0.116f, 0.144f, 1.0f) : ImVec4(0.985f, 0.988f, 0.994f, 1.0f);
-    ImVec4 const frame = dark ? ImVec4(0.152f, 0.168f, 0.202f, 1.0f) : ImVec4(0.878f, 0.890f, 0.914f, 1.0f);
-    ImVec4 const text  = dark ? ImVec4(0.930f, 0.940f, 0.960f, 1.0f) : ImVec4(0.075f, 0.085f, 0.105f, 1.0f);
-    ImVec4 const muted = dark ? ImVec4(0.560f, 0.590f, 0.660f, 1.0f) : ImVec4(0.420f, 0.450f, 0.500f, 1.0f);
-    ImVec4 const border = dark ? withA(mix4(ImVec4(0.42f, 0.46f, 0.56f, 1.0f), acc, 0.30f), 0.50f)
-                               : withA(mix4(ImVec4(0.62f, 0.65f, 0.70f, 1.0f), acc, 0.30f), 0.65f);
+    auto pick = [dm](ImVec4 dark, ImVec4 light) { return mix4(light, dark, dm); };
+    auto lerpf = [dm](float dark, float light) { return light + (dark - light) * dm; };
 
-    float const btnTint    = dark ? 0.22f : 0.16f;
-    float const btnHoverTint = dark ? 0.42f : 0.30f;
-    float const btnActiveTint = dark ? 0.62f : 0.48f;
-    ImVec4 const btnBase   = dark ? mix4(panel, frame, 0.55f) : mix4(ImVec4(0.90f, 0.91f, 0.94f, 1.0f), acc, 0.10f);
+    ImVec4 const bg0   = pick(ImVec4(0.062f, 0.068f, 0.086f, 1.0f), ImVec4(0.930f, 0.938f, 0.952f, 1.0f));
+    ImVec4 const panel = pick(ImVec4(0.105f, 0.116f, 0.144f, 1.0f), ImVec4(0.985f, 0.988f, 0.994f, 1.0f));
+    ImVec4 const frame = pick(ImVec4(0.152f, 0.168f, 0.202f, 1.0f), ImVec4(0.878f, 0.890f, 0.914f, 1.0f));
+    ImVec4 const text  = pick(ImVec4(0.930f, 0.940f, 0.960f, 1.0f), ImVec4(0.075f, 0.085f, 0.105f, 1.0f));
+    ImVec4 const muted = pick(ImVec4(0.560f, 0.590f, 0.660f, 1.0f), ImVec4(0.420f, 0.450f, 0.500f, 1.0f));
+    ImVec4 const border = withA(
+        pick(mix4(ImVec4(0.42f, 0.46f, 0.56f, 1.0f), acc, 0.30f), mix4(ImVec4(0.62f, 0.65f, 0.70f, 1.0f), acc, 0.30f)),
+        lerpf(0.50f, 0.65f)
+    );
+
+    float const btnTint       = lerpf(0.22f, 0.16f);
+    float const btnHoverTint  = lerpf(0.42f, 0.30f);
+    float const btnActiveTint = lerpf(0.62f, 0.48f);
+    ImVec4 const btnBase = pick(mix4(panel, frame, 0.55f), mix4(ImVec4(0.90f, 0.91f, 0.94f, 1.0f), acc, 0.10f));
 
     // ---- 基础样式尺寸（随字号适度缩放）----
     float const fs = std::clamp(mSettings.fontSize, static_cast<float>(kMinFontSize), static_cast<float>(kMaxFontSize));
@@ -256,7 +277,7 @@ void UiTheme::applyStyle() {
     s.WindowPadding             = ImVec2(12.0f * sc, 9.0f * sc);
     s.WindowRounding            = 10.0f;
     s.WindowBorderSize          = 1.0f;
-    s.WindowMinSize             = ImVec2(520.0f, 380.0f);
+    s.WindowMinSize             = ImVec2(660.0f, 400.0f);
     s.WindowTitleAlign          = ImVec2(0.0f, 0.5f);
     s.ChildRounding             = 8.0f;
     s.ChildBorderSize           = 1.0f;
@@ -284,7 +305,7 @@ void UiTheme::applyStyle() {
     s.SeparatorTextBorderSize   = 1.0f;
     s.DisabledAlpha             = 0.55f;
 
-    // ---- 颜色 ----
+    // ---- 颜色（深/浅色按 dm 混合，主题色与不透明度用显示值，实现平滑渐变）----
     ImVec4* c = s.Colors;
     c[ImGuiCol_Text]                  = text;
     c[ImGuiCol_TextDisabled]          = muted;
@@ -293,11 +314,11 @@ void UiTheme::applyStyle() {
     c[ImGuiCol_PopupBg]               = withA(mix4(bg0, panel, 0.55f), std::min(1.0f, op + 0.06f));
     c[ImGuiCol_Border]                = border;
     c[ImGuiCol_BorderShadow]          = ImVec4(0, 0, 0, 0);
-    c[ImGuiCol_FrameBg]               = dark ? withA(frame, std::max(0.75f, op)) : frame;
-    c[ImGuiCol_FrameBgHovered]        = mix4(frame, acc, dark ? 0.22f : 0.16f);
-    c[ImGuiCol_FrameBgActive]         = mix4(frame, acc, dark ? 0.38f : 0.28f);
-    c[ImGuiCol_TitleBg]               = withA(mix4(bg0, acc, dark ? 0.16f : 0.10f), std::min(1.0f, op * 0.96f));
-    c[ImGuiCol_TitleBgActive]         = withA(mix4(bg0, acc, dark ? 0.40f : 0.26f), std::min(1.0f, op + 0.02f));
+    c[ImGuiCol_FrameBg]               = withA(frame, lerpf(std::max(0.75f, op), 1.0f));
+    c[ImGuiCol_FrameBgHovered]        = mix4(frame, acc, lerpf(0.22f, 0.16f));
+    c[ImGuiCol_FrameBgActive]         = mix4(frame, acc, lerpf(0.38f, 0.28f));
+    c[ImGuiCol_TitleBg]               = withA(mix4(bg0, acc, lerpf(0.16f, 0.10f)), std::min(1.0f, op * 0.96f));
+    c[ImGuiCol_TitleBgActive]         = withA(mix4(bg0, acc, lerpf(0.40f, 0.26f)), std::min(1.0f, op + 0.02f));
     c[ImGuiCol_TitleBgCollapsed]      = withA(bg0, std::min(1.0f, op * 0.75f));
     c[ImGuiCol_MenuBarBg]             = withA(mix4(bg0, panel, 0.5f), std::min(1.0f, op + 0.01f));
     c[ImGuiCol_ScrollbarBg]           = withA(bg0, std::min(1.0f, op * 0.65f));
@@ -310,40 +331,39 @@ void UiTheme::applyStyle() {
     c[ImGuiCol_Button]                = mix4(btnBase, acc, btnTint);
     c[ImGuiCol_ButtonHovered]         = mix4(btnBase, acc, btnHoverTint);
     c[ImGuiCol_ButtonActive]          = mix4(btnBase, acc, btnActiveTint);
-    c[ImGuiCol_Header]                = mix4(panel, acc, dark ? 0.26f : 0.20f);
-    c[ImGuiCol_HeaderHovered]         = mix4(panel, acc, dark ? 0.42f : 0.32f);
-    c[ImGuiCol_HeaderActive]          = mix4(panel, acc, dark ? 0.58f : 0.44f);
-    c[ImGuiCol_Separator]             = dark ? ImVec4(1, 1, 1, 0.10f) : ImVec4(0, 0, 0, 0.10f);
+    c[ImGuiCol_Header]                = mix4(panel, acc, lerpf(0.26f, 0.20f));
+    c[ImGuiCol_HeaderHovered]         = mix4(panel, acc, lerpf(0.42f, 0.32f));
+    c[ImGuiCol_HeaderActive]          = mix4(panel, acc, lerpf(0.58f, 0.44f));
+    c[ImGuiCol_Separator]             = pick(ImVec4(1, 1, 1, 0.10f), ImVec4(0, 0, 0, 0.10f));
     c[ImGuiCol_SeparatorHovered]      = withA(acc, 0.70f);
     c[ImGuiCol_SeparatorActive]       = acc;
     c[ImGuiCol_ResizeGrip]            = withA(acc, 0.28f);
     c[ImGuiCol_ResizeGripHovered]     = withA(acc, 0.55f);
     c[ImGuiCol_ResizeGripActive]      = acc;
-    c[ImGuiCol_TabHovered]            = mix4(bg0, acc, dark ? 0.42f : 0.28f);
+    c[ImGuiCol_TabHovered]            = mix4(bg0, acc, lerpf(0.42f, 0.28f));
     c[ImGuiCol_Tab]                   = withA(mix4(bg0, panel, 0.55f), std::min(1.0f, op * 0.96f));
-    c[ImGuiCol_TabSelected]           = withA(mix4(bg0, acc, dark ? 0.46f : 0.30f), std::min(1.0f, op + 0.03f));
+    c[ImGuiCol_TabSelected]           = withA(mix4(bg0, acc, lerpf(0.46f, 0.30f)), std::min(1.0f, op + 0.03f));
     c[ImGuiCol_TabSelectedOverline]   = acc;
     c[ImGuiCol_TabDimmed]             = withA(mix4(bg0, panel, 0.35f), std::min(1.0f, op * 0.90f));
-    c[ImGuiCol_TabDimmedSelected]     = withA(mix4(bg0, acc, dark ? 0.28f : 0.18f), std::min(1.0f, op * 0.95f));
+    c[ImGuiCol_TabDimmedSelected]     = withA(mix4(bg0, acc, lerpf(0.28f, 0.18f)), std::min(1.0f, op * 0.95f));
     c[ImGuiCol_TabDimmedSelectedOverline] = withA(acc, 0.45f);
     c[ImGuiCol_PlotLines]             = withA(text, 0.70f);
     c[ImGuiCol_PlotLinesHovered]      = acc;
     c[ImGuiCol_PlotHistogram]         = acc;
     c[ImGuiCol_PlotHistogramHovered]  = mix4(acc, white, 0.30f);
-    c[ImGuiCol_TableHeaderBg]         = mix4(panel, acc, dark ? 0.20f : 0.15f);
+    c[ImGuiCol_TableHeaderBg]         = mix4(panel, acc, lerpf(0.20f, 0.15f));
     c[ImGuiCol_TableBorderStrong]     = border;
     c[ImGuiCol_TableBorderLight]      = withA(border, border.w * 0.55f);
     c[ImGuiCol_TableRowBg]            = ImVec4(0, 0, 0, 0);
-    c[ImGuiCol_TableRowBgAlt]         = dark ? ImVec4(1, 1, 1, 0.035f) : ImVec4(0, 0, 0, 0.030f);
+    c[ImGuiCol_TableRowBgAlt]         = pick(ImVec4(1, 1, 1, 0.035f), ImVec4(0, 0, 0, 0.030f));
     c[ImGuiCol_TextLink]              = acc;
     c[ImGuiCol_TextSelectedBg]        = withA(acc, 0.38f);
     c[ImGuiCol_DragDropTarget]        = acc;
     c[ImGuiCol_NavCursor]             = acc;
     c[ImGuiCol_NavWindowingHighlight] = withA(acc, 0.85f);
-    c[ImGuiCol_NavWindowingDimBg]     = dark ? ImVec4(0, 0, 0, 0.30f) : ImVec4(0.15f, 0.16f, 0.20f, 0.25f);
-    c[ImGuiCol_ModalWindowDimBg]      = dark ? ImVec4(0, 0, 0, 0.50f) : ImVec4(0.15f, 0.16f, 0.20f, 0.35f);
+    c[ImGuiCol_NavWindowingDimBg]     = pick(ImVec4(0, 0, 0, 0.30f), ImVec4(0.15f, 0.16f, 0.20f, 0.25f));
+    c[ImGuiCol_ModalWindowDimBg]      = pick(ImVec4(0, 0, 0, 0.50f), ImVec4(0.15f, 0.16f, 0.20f, 0.35f));
 }
-
 // ---------------------------------------------------------------------------
 // 字体（按字号重建图集；拖动字号时先用 FontGlobalScale 平滑预览）
 // ---------------------------------------------------------------------------
@@ -404,6 +424,29 @@ void UiTheme::prepareFrame() {
 
     ImGuiIO& io = ImGui::GetIO();
     io.FontGlobalScale = (mBuiltFontSize > 0) ? (mSettings.fontSize / static_cast<float>(mBuiltFontSize)) : 1.0f;
+
+    // 主题渐变动画：深/浅色混合、主题色、背景不透明度向目标平滑过渡（界面动画关闭时立即对齐）
+    {
+        float const dt = std::clamp(io.DeltaTime, 0.0f, 0.10f);
+        if (!mSettings.animations || dt <= 0.0f) {
+            snapShownToTarget();
+        } else {
+            ImVec4 const targetAccent =
+                (mSettings.accentIdx >= 0 && mSettings.accentIdx < kAccentPresetCount)
+                    ? accentPresetColor(mSettings.accentIdx)
+                    : ImVec4(mSettings.accentRgb[0], mSettings.accentRgb[1], mSettings.accentRgb[2], 1.0f);
+            auto approach = [dt](float& v, float target, float speed) {
+                float const k = 1.0f - std::exp(-dt * speed);
+                v += (target - v) * k;
+                if (std::fabs(target - v) < 0.0025f) v = target;
+            };
+            approach(mDarkMix, mSettings.dark ? 1.0f : 0.0f, 11.0f); // 深/浅色渐变约 0.25s
+            approach(mShownAccent[0], targetAccent.x, 10.0f);
+            approach(mShownAccent[1], targetAccent.y, 10.0f);
+            approach(mShownAccent[2], targetAccent.z, 10.0f);
+            approach(mShownOpacity, mSettings.bgOpacity, 12.0f);
+        }
+    }
 
     applyStyle();
 }

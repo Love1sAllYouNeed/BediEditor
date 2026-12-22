@@ -11,10 +11,11 @@ namespace bedieditor {
 struct UiSettings {
     float fontSize   = 18.0f;                        // 字号 px（14..24；松手后重建字体图集）
     bool  dark       = true;                         // true=深色 / false=浅色
-    bool  animations = true;                         // 窗口淡入、地图平滑缩放/跟随、选框流动、闪烁提示
+    bool  animations = true;                         // 窗口淡入、主题渐变、页面淡入、导航滑块、地图平滑缩放/跟随、选框流动、闪烁提示
     int   accentIdx  = 0;                            // 主题色：0..7 预设；kCustomAccentIndex=自定义
     float accentRgb[3] = {0.26f, 0.62f, 0.96f};      // 自定义主题色（0..1）
     float bgOpacity  = 0.94f;                        // 窗口/面板/弹窗背景不透明度（0.30..1.00）
+    int   navStyle   = 1;                            // 顶部导航栏：0=经典页签，1=胶囊导航（可点击/拖动切换）
 };
 
 // 全局界面主题：样式配色（深/浅色 + 主题色 + 背景不透明度）、字体大小、界面动画开关、设置持久化。
@@ -26,6 +27,8 @@ public:
     static constexpr int kMaxFontSize       = 24;
     static constexpr int kAccentPresetCount = 8;
     static constexpr int kCustomAccentIndex = kAccentPresetCount;
+    static constexpr int kNavStyleClassic   = 0;
+    static constexpr int kNavStylePill      = 1;
 
     static char const* accentPresetName(int index);
     static ImVec4      accentPresetColor(int index);
@@ -51,8 +54,10 @@ public:
     void prepareFrame();
 
     // ---- 查询（其他界面用）----
-    bool  dark() const { return mSettings.dark; }
+    bool  dark() const { return mDarkMix > 0.5f; }   // 当前实际显示的模式（主题渐变过程中取中间值）
+    bool  darkTarget() const { return mSettings.dark; }
     bool  animations() const { return mSettings.animations; }
+    float darkMix() const { return mDarkMix; }
     float time() const { return static_cast<float>(ImGui::GetTime()); }
     float dt() const;
 
@@ -73,12 +78,18 @@ private:
     UiTheme() = default;
 
     void        applyStyle();
+    void        snapShownToTarget(); // 显示值立即对齐目标（载入 / 动画关闭 / 首帧）
     bool        rebuildFontAt(int px);
     void        clampSettings();
     std::string configPath() const;
 
     UiSettings mSettings;
     bool       mLoaded = false;
+
+    // 主题渐变动画：显示值向目标值平滑过渡（深/浅色混合、主题色、背景不透明度）
+    float mDarkMix        = 1.0f;
+    float mShownAccent[3] = {0.26f, 0.62f, 0.96f};
+    float mShownOpacity   = 0.94f;
 
     int    mBuiltFontSize      = 18;
     bool   mFontRebuildPending = false;

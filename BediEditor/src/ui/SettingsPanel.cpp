@@ -99,6 +99,21 @@ void SettingsPanel::draw() {
     ImGui::SameLine();
     ImGui::TextDisabled("主题色用于：标题栏、当前页签、按钮高亮、复选框/滑块、选中行、旧版状态强调色等");
 
+    // ---- 顶部导航栏 ----
+    ImGui::SeparatorText("顶部导航栏");
+    if (optionButton("胶囊导航", "navPill", s.navStyle == UiTheme::kNavStylePill)) {
+        s.navStyle = UiTheme::kNavStylePill;
+        changed    = true;
+    }
+    ImGui::SameLine();
+    if (optionButton("经典页签", "navClassic", s.navStyle == UiTheme::kNavStyleClassic)) {
+        s.navStyle = UiTheme::kNavStyleClassic;
+        changed    = true;
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("两种样式均支持点击或按住鼠标左右拖动切换页面；切换后当前页保持不变");
+    ImGui::TextDisabled("胶囊导航：圆角轨道 + 主题色胶囊高亮（切页时高亮胶囊滑动，类似现代设置页）；经典页签：原 TabBar 风格（圆角上沿 + 主题色上划线）。");
+
     // ---- 字体大小 ----
     ImGui::SeparatorText("字体大小");
     int fs = static_cast<int>(std::lround(std::clamp(s.fontSize, static_cast<float>(UiTheme::kMinFontSize), static_cast<float>(UiTheme::kMaxFontSize))));
@@ -140,8 +155,8 @@ void SettingsPanel::draw() {
     ImGui::SeparatorText("界面动画");
     if (ImGui::Checkbox("启用界面动画", &s.animations)) changed = true;
     ImGui::SameLine();
-    ImGui::TextDisabled("窗口淡入 · 地图平滑缩放/跟随 · 选框流动虚线 · 「已修改」闪烁提示");
-    ImGui::TextDisabled("关闭后：窗口/选框立即显示（虚线静止）、滚轮缩放与跟随立即到位；不影响功能。");
+    ImGui::TextDisabled("主题渐变 · 页面淡入 · 导航胶囊滑动 · 窗口淡入 · 地图平滑缩放/跟随 · 选框流动虚线 · 「已修改」闪烁提示");
+    ImGui::TextDisabled("关闭后：主题/页面立即切换、胶囊直接到位、窗口/选框不再淡入或流动、滚轮缩放与跟随立即到位；不影响功能。");
 
     // ---- 预览 ----
     ImGui::SeparatorText("预览");
@@ -173,7 +188,7 @@ void SettingsPanel::draw() {
         changed = false;
     }
     ImGui::SameLine();
-    ImGui::TextDisabled("默认：深色 · 靛蓝 · 18 px · 不透明度 94%% · 动画开启");
+    ImGui::TextDisabled("默认：深色 · 靛蓝 · 胶囊导航 · 18 px · 不透明度 94%% · 动画开启");
     ImGui::SameLine();
     if (ImGui::SmallButton("关于界面设置")) {
         ImGui::OpenPopup("##settingsHelp");
@@ -183,8 +198,11 @@ void SettingsPanel::draw() {
         ImGui::TextUnformatted(
             "设置保存在 mods/BediEditor/ui.json；退出世界不会重置。"
             "字体大小通过重建微软雅黑字体图集实现（14–24 px），字号改变时地图悬停信息、NBT 树等全部界面同步缩放；"
-            "主题色同时影响标题栏/当前页签/按钮高亮/复选框/滑块/NBT 选中行等；"
-            "背景不透明度作用于窗口、面板、弹窗与标题栏；界面动画控制窗口淡入、地图平滑缩放/跟随、选框虚线流动与「已修改」闪烁。"
+            "主题色同时影响标题栏/顶部导航/当前页签/按钮高亮/复选框/滑块/NBT 选中行等；"
+            "深/浅色与主题色切换带约 0.25s 的平滑渐变；"
+            "背景不透明度作用于窗口、面板、弹窗与标题栏；"
+            "顶部导航栏可选胶囊导航或经典页签，均支持点击/按住拖动切页，页面切换带淡入；"
+            "界面动画开关控制主题渐变、页面淡入、导航胶囊滑动、窗口淡入、地图平滑缩放/跟随、选框虚线流动与「已修改」闪烁。"
         );
         ImGui::PopTextWrapPos();
         ImGui::EndPopup();

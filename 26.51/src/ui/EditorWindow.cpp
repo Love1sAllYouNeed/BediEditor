@@ -41,6 +41,8 @@ void EditorWindow::draw() {
             InputHandler::restoreMouseState();
         } else {
             mOpenTime = static_cast<float>(ImGui::GetTime()); // 打开动画起点
+            // 内容区也做淡入（覆盖地图画布/子窗口等自绘内容；窗口框架由 style.Alpha 淡入）
+            mPageFade = UiTheme::getInstance().animations() ? 0.0f : 1.0f;
         }
         s_wasOpen = mOpen;
     }
@@ -67,7 +69,7 @@ void EditorWindow::draw() {
     }
 
     if (ImGui::BeginMenuBar()) {
-        ImGui::TextUnformatted("BediEditor 1.1.0");
+        ImGui::TextUnformatted("BediEditor 1.2.0");
         ImGui::EndMenuBar();
     }
 
@@ -87,48 +89,277 @@ void EditorWindow::draw() {
         }
     }
 
-    if (ImGui::BeginTabBar("BediEditorTabs")) {
-        if (ImGui::BeginTabItem("地图")) {
-            drawMapTab();
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("方块信息")) {
-            drawInspectorTab();
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("实体")) {
-            EntityInspector::getInstance().draw();
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("玩家")) {
-            PlayerPanel::getInstance().draw();
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("结构")) {
-            StructurePanel::getInstance().draw();
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("区块")) {
-            ChunkPanel::getInstance().draw();
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("群系")) {
-            BiomePanel::getInstance().draw();
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("设置")) {
-            drawSettingsTab();
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("关于")) {
-            drawAboutTab();
-            ImGui::EndTabItem();
-        }
-        ImGui::EndTabBar();
-    }
+    // 顶部导航栏（经典页签 / 胶囊导航；点击或按住拖动切换页面）
+    drawNavBar();
+
+    // 当前页面 + 页面切换淡入
+    ImVec2 const contentTop = ImGui::GetCursorScreenPos();
+    drawPage();
+    drawPageFadeOverlay(contentTop.x, contentTop.y);
 
     ImGui::End();
     ImGui::PopStyleVar();
+}
+
+namespace {
+
+constexpr int kPageCount = 9;
+char const* const kPageNames[kPageCount] = {"地图", "方块信息", "实体", "玩家", "结构", "区块", "群系", "设置", "关于"};
+
+float navFontScale() { return std::clamp(ImGui::GetFontSize() / 18.0f, 0.86f, 1.30f); }
+
+// 命中测试：鼠标 x 落在哪个导航项上（间隙取最近项）
+int navHitTest(float mx, float const* xs, float const* ws, float gap, int count, bool nearestFallback) {
+    for (int i = 0; i < count; ++i) {
+        if (mx >= xs[i] - gap * 0.5f && mx <= xs[i] + ws[i] + gap * 0.5f) return i;
+    }
+    if (!nearestFallback) return -1;
+    int   best = -1;
+    float bestD = 1e9f;
+    for (int i = 0; i < count; ++i) {
+        float const d = std::fabs(mx - (xs[i] + ws[i] * 0.5f));
+        if (d < bestD) {
+            bestD = d;
+            best  = i;
+        }
+    }
+    return best;
+}
+
+} // namespace
+
+void EditorWindow::setPage(int page) {
+    if (page < 0 || page >= kPageCount || page == mPage) return;
+    mPage     = page;
+    mPageFade = UiTheme::getInstance().animations() ? 0.0f : 1.0f;
+}
+
+void EditorWindow::drawPage() {
+    switch (mPage) {
+    case 0: drawMapTab(); break;
+    case 1: drawInspectorTab(); break;
+    case 2: EntityInspector::getInstance().draw(); break;
+    case 3: PlayerPanel::getInstance().draw(); break;
+    case 4: StructurePanel::getInstance().draw(); break;
+    case 5: ChunkPanel::getInstance().draw(); break;
+    case 6: BiomePanel::getInstance().draw(); break;
+    case 7: drawSettingsTab(); break;
+    case 8: drawAboutTab(); break;
+    default: break;
+    }
+}
+
+// 页面切换淡入：内容绘制完后，在内容区域叠一层窗口背景色，随 mPageFade 0→1 淡出。
+// 用前景 DrawList 绘制：子窗口（NBT 树、地图画布、预览框等）有各自 DrawList，会晚于父窗口绘制，
+// 只有前景层能同时覆盖“父窗口控件 + 子窗口 + 自绘地图”；界面动画关闭时不播放。
+void EditorWindow::drawPageFadeOverlay(float topX, float topY) {
+    UiTheme& theme = UiTheme::getInstance();
+    if (mPageFade >= 1.0f) return;
+    if (!theme.animations() || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) {
+        mPageFade = 1.0f;
+        return;
+    }
+    mPageFade = std::min(1.0f, mPageFade + theme.dt() / 0.18f);
+    if (mPageFade >= 1.0f) return;
+
+    float const t = 1.0f - std::pow(1.0f - mPageFade, 3.0f); // easeOutCubic
+    ImGuiStyle const& st = ImGui::GetStyle();
+    ImVec2 const      wp = ImGui::GetWindowPos();
+    ImVec2 const      ws = ImGui::GetWindowSize();
+    ImVec2 const      oMin(topX - 2.0f, topY - 2.0f);
+    ImVec2 const      oMax(wp.x + ws.x - st.WindowPadding.x + 4.0f, wp.y + ws.y - st.WindowPadding.y + 4.0f);
+    ImVec4            bg  = ImGui::GetStyleColorVec4(ImGuiCol_WindowBg);
+    bg.w *= (1.0f - t);
+
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    dl->PushClipRect(oMin, oMax, true);
+    dl->AddRectFilled(oMin, oMax, ImGui::GetColorU32(bg));
+    dl->PopClipRect();
+}
+
+void EditorWindow::drawNavBar() {
+    UiTheme& theme = UiTheme::getInstance();
+    // 切换导航样式时重置胶囊动画状态（避免从旧位置滑入）
+    if (mLastNavStyle != theme.settings().navStyle) {
+        mLastNavStyle = theme.settings().navStyle;
+        mPillInit     = false;
+    }
+    if (theme.settings().navStyle == UiTheme::kNavStylePill) drawPillNav();
+    else drawClassicNav();
+}
+
+// 胶囊导航：圆角轨道 + 主题色胶囊高亮（类似现代设置页的顶部导航），支持点击 / 按住左右拖动切换
+void EditorWindow::drawPillNav() {
+    UiTheme&   theme  = UiTheme::getInstance();
+    float const availW = ImGui::GetContentRegionAvail().x;
+    float const fontSz = ImGui::GetFontSize();
+    float const sc     = navFontScale();
+    float const trackH = std::max(fontSz + 14.0f, 30.0f * sc);
+    float const inset  = 3.0f;
+    ImVec2 const cur   = ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton("##navPill", ImVec2(availW, trackH + 2.0f));
+    ImVec2 const p0   = ImGui::GetItemRectMin();
+    ImDrawList*  dl   = ImGui::GetWindowDrawList();
+    float const  trackW = availW;
+
+    // 轨道
+    dl->AddRectFilled(p0, ImVec2(p0.x + trackW, p0.y + trackH), ImGui::GetColorU32(ImGuiCol_FrameBg), trackH * 0.5f);
+    dl->AddRect(p0, ImVec2(p0.x + trackW, p0.y + trackH), ImGui::GetColorU32(ImGuiCol_Border), trackH * 0.5f, 0, 1.0f);
+
+    // 标签宽度：自然宽度 + 均匀分散（类似参考图）；窗口过窄时压缩内边距
+    float pad = 11.0f * sc;
+    float widths[kPageCount] = {};
+    float sumW = 0.0f;
+    auto  compute = [&]() {
+        sumW = 0.0f;
+        for (int i = 0; i < kPageCount; ++i) {
+            widths[i] = ImGui::CalcTextSize(kPageNames[i]).x + pad * 2.0f;
+            sumW += widths[i];
+        }
+    };
+    float const innerW = trackW - inset * 2.0f;
+    compute();
+    float gap = 2.0f;
+    if (sumW + gap * (kPageCount - 1) > innerW) {
+        pad = 6.0f;
+        compute();
+    }
+    if (sumW + gap * (kPageCount - 1) > innerW) {
+        gap = 0.0f;
+        pad = 4.0f;
+        compute();
+    }
+    float const extra = innerW - sumW - gap * (kPageCount - 1);
+    if (extra > 0.0f && kPageCount > 1) gap = std::min(48.0f, gap + extra / (kPageCount - 1));
+    float const totalW = sumW + gap * (kPageCount - 1);
+    float       x      = p0.x + inset + std::max(0.0f, (innerW - totalW) * 0.5f);
+    float       rectX[kPageCount] = {};
+    for (int i = 0; i < kPageCount; ++i) {
+        rectX[i] = x;
+        x += widths[i] + gap;
+    }
+
+    // 命中：悬停 / 按住拖动（按下即切换，拖动经过其他项也切换）
+    bool const hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
+    float const mx = ImGui::GetIO().MousePos.x;
+    int const idx  = hot ? navHitTest(mx, rectX, widths, gap, kPageCount, true) : -1;
+    if (ImGui::IsItemActive() && idx >= 0) setPage(idx);
+    int const hoverIdx = (hot && idx >= 0 && idx != mPage) ? idx : -1;
+
+    // 胶囊滑动动画
+    float const targetX = rectX[mPage];
+    float const targetW = widths[mPage];
+    if (!mPillInit || !theme.animations()) {
+        mPillX    = targetX;
+        mPillW    = targetW;
+        mPillInit = true;
+    } else {
+        float const k = 1.0f - std::exp(-theme.dt() * 16.0f);
+        mPillX += (targetX - mPillX) * k;
+        mPillW += (targetW - mPillW) * k;
+        if (std::fabs(targetX - mPillX) < 0.25f && std::fabs(targetW - mPillW) < 0.25f) {
+            mPillX = targetX;
+            mPillW = targetW;
+        }
+    }
+    float const pillY0 = p0.y + inset;
+    float const pillY1 = p0.y + trackH - inset;
+    float const pillR  = (pillY1 - pillY0) * 0.5f;
+
+    // 悬停高亮
+    if (hoverIdx >= 0) {
+        ImVec4 hc = ImGui::GetStyleColorVec4(ImGuiCol_TabHovered);
+        hc.w      = 0.55f;
+        dl->AddRectFilled(ImVec2(rectX[hoverIdx], pillY0), ImVec2(rectX[hoverIdx] + widths[hoverIdx], pillY1), ImGui::GetColorU32(hc), pillR);
+    }
+    // 当前胶囊：阴影 + 主题色填充
+    dl->AddRectFilled(ImVec2(mPillX, pillY0 + 1.5f), ImVec2(mPillX + mPillW, pillY1 + 1.5f), ImGui::GetColorU32(ImVec4(0, 0, 0, theme.dark() ? 0.35f : 0.18f)), pillR);
+    dl->AddRectFilled(ImVec2(mPillX, pillY0), ImVec2(mPillX + mPillW, pillY1), ImGui::GetColorU32(theme.accent()), pillR);
+
+    // 文字
+    ImFont* const font          = ImGui::GetFont();
+    ImVec4 const  textOnAccent  = theme.accentText();
+    ImVec4        textIdle      = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+    textIdle.w                  = 0.62f;
+    ImVec4 const  textHover     = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+    for (int i = 0; i < kPageCount; ++i) {
+        ImVec2 const ts = ImGui::CalcTextSize(kPageNames[i]);
+        ImVec2 const tp(rectX[i] + (widths[i] - ts.x) * 0.5f, p0.y + (trackH - ts.y) * 0.5f);
+        ImVec4 const tc = (i == mPage) ? textOnAccent : (i == hoverIdx ? textHover : textIdle);
+        dl->AddText(font, fontSz, tp, ImGui::GetColorU32(tc), kPageNames[i]);
+    }
+    ImGui::Dummy(ImVec2(0.0f, 3.0f * sc)); // 与内容区间距
+}
+
+// 经典页签：按原 TabBar 风格绘制（圆角上沿 + 选中页签填充 + 主题色上划线），同样支持点击 / 拖动切换
+void EditorWindow::drawClassicNav() {
+    UiTheme&   theme  = UiTheme::getInstance();
+    float const availW = ImGui::GetContentRegionAvail().x;
+    float const fontSz = ImGui::GetFontSize();
+    float const sc     = navFontScale();
+    float const rowH   = std::max(fontSz + 12.0f, 32.0f * sc);
+    ImVec2 const cur   = ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton("##navClassic", ImVec2(availW, rowH + 2.0f));
+    ImVec2 const p0  = ImGui::GetItemRectMin();
+    ImDrawList*  dl  = ImGui::GetWindowDrawList();
+
+    float pad = 13.0f * sc;
+    float widths[kPageCount] = {};
+    float sumW = 0.0f;
+    auto  compute = [&]() {
+        sumW = 0.0f;
+        for (int i = 0; i < kPageCount; ++i) {
+            widths[i] = ImGui::CalcTextSize(kPageNames[i]).x + pad * 2.0f;
+            sumW += widths[i];
+        }
+    };
+    compute();
+    if (sumW > availW - 2.0f) {
+        pad = 6.0f;
+        compute();
+    }
+    if (sumW > availW - 2.0f) {
+        pad = 3.0f;
+        compute();
+    }
+    float x = p0.x;
+    float rectX[kPageCount] = {};
+    for (int i = 0; i < kPageCount; ++i) {
+        rectX[i] = x;
+        x += widths[i];
+    }
+
+    bool const hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
+    float const mx = ImGui::GetIO().MousePos.x;
+    int const idx  = hot ? navHitTest(mx, rectX, widths, 0.0f, kPageCount, true) : -1;
+    if (ImGui::IsItemActive() && idx >= 0) setPage(idx);
+    int const hoverIdx = (hot && idx >= 0 && idx != mPage) ? idx : -1;
+
+    float const baseY = p0.y + rowH;
+    // 分隔底线
+    dl->AddRectFilled(ImVec2(p0.x, baseY - 1.0f), ImVec2(p0.x + availW, baseY), ImGui::GetColorU32(ImGuiCol_Separator));
+    // 悬停页签
+    if (hoverIdx >= 0) {
+        ImVec4 hc = ImGui::GetStyleColorVec4(ImGuiCol_TabHovered);
+        hc.w      = 0.55f;
+        dl->AddRectFilled(ImVec2(rectX[hoverIdx], p0.y + 3.0f), ImVec2(rectX[hoverIdx] + widths[hoverIdx], baseY), ImGui::GetColorU32(hc), 6.0f, ImDrawFlags_RoundCornersTop);
+    }
+    // 选中页签：填充（覆盖底线并略微连到内容区）+ 顶部主题色上划线
+    dl->AddRectFilled(ImVec2(rectX[mPage], p0.y + 3.0f), ImVec2(rectX[mPage] + widths[mPage], baseY + 3.0f), ImGui::GetColorU32(ImGuiCol_TabSelected), 6.0f, ImDrawFlags_RoundCornersTop);
+    dl->AddRectFilled(ImVec2(rectX[mPage] + 8.0f, p0.y + 3.0f), ImVec2(rectX[mPage] + widths[mPage] - 8.0f, p0.y + 5.5f), ImGui::GetColorU32(theme.accent()), 2.0f);
+
+    // 文字
+    ImFont* const font       = ImGui::GetFont();
+    ImVec4 const  textActive = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+    ImVec4        textIdle   = textActive;
+    textIdle.w               = 0.62f;
+    for (int i = 0; i < kPageCount; ++i) {
+        ImVec2 const ts = ImGui::CalcTextSize(kPageNames[i]);
+        ImVec2 const tp(rectX[i] + (widths[i] - ts.x) * 0.5f, p0.y + 3.0f + (rowH - 3.0f - ts.y) * 0.5f);
+        ImVec4 const tc = (i == mPage) ? textActive : (i == hoverIdx ? textActive : textIdle);
+        dl->AddText(font, fontSz, tp, ImGui::GetColorU32(tc), kPageNames[i]);
+    }
+    ImGui::Dummy(ImVec2(0.0f, 2.0f * sc));
 }
 
 void EditorWindow::drawSettingsTab() { SettingsPanel::getInstance().draw(); }
@@ -211,15 +442,20 @@ void EditorWindow::drawInspectorTab() {
 }
 
 void EditorWindow::drawAboutTab() {
-    ImGui::TextUnformatted("BediEditor 1.1.0");
+    ImGui::TextUnformatted("BediEditor 1.2.0");
     ImGui::TextUnformatted("游戏内世界编辑器（LeviLamina Client），功能对齐 BedrockMap。");
     ImGui::Separator();
 
     if (ImGui::CollapsingHeader("界面与设置", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::TextWrapped(
-            "「设置」页：深色 / 浅色模式、主题颜色（8 个预设 + 自定义取色）、字体大小（14–24 px，默认 18，松手后重建微软雅黑字体图集）、"
-            "背景不透明度（30%%–100%%，作用于窗口 / 面板 / 弹窗 / 标题栏）、界面动画开关（窗口淡入、地图平滑缩放与跟随、选框流动虚线、"
-            "「已修改」闪烁提示；关闭后立即切换、虚线静止）。设置即时生效并自动保存到 mods/BediEditor/ui.json。"
+            "「设置」页：深色 / 浅色模式（切换时整套配色约 0.25s 平滑渐变）、主题颜色（8 个预设 + 自定义取色，切换同样渐变）、"
+            "字体大小（14–24 px，默认 18，松手后重建微软雅黑字体图集）、背景不透明度（30%%–100%%，作用于窗口 / 面板 / 弹窗 / 标题栏）、"
+            "顶部导航栏样式（胶囊导航 / 经典页签）、界面动画开关（窗口淡入、主题渐变、页面切换淡入、导航胶囊滑动、地图平滑缩放与跟随、"
+            "选框流动虚线、「已修改」闪烁提示；关闭后全部立即到位、虚线静止、页面无淡入）。设置即时生效并自动保存到 mods/BediEditor/ui.json。"
+        );
+        ImGui::TextWrapped(
+            "顶部导航栏：两种样式都支持「点击」或「按住鼠标左右拖动」切换页面；胶囊导航为圆角轨道 + 主题色胶囊高亮（高亮胶囊会滑动到新位置），"
+            "经典页签为原 TabBar 风格（圆角上沿 + 主题色上划线）。页面切换时内容区域淡入（约 0.18s），不会瞬间硬切。"
         );
         ImGui::TextWrapped(
             "全部界面（地图工具栏、各功能页、NBT 树、设置页、关于页）的文字颜色/按钮/选中行/页签/提示色都跟随深色·浅色与主题色；"
@@ -359,7 +595,7 @@ void EditorWindow::drawAboutTab() {
         ImGui::TextWrapped(
             "参考：bedrock-dev/BedrockMap（功能与格式）、bedrock-level（LevelDB / HSA / mcstructure 格式）、"
             "CoralFans-Dev/CoralMap（DX11 / ImGui 接入，CC0）、LeviLamina（加载器）。"
-            "BediEditor 1.1.0，MIT 许可。"
+            "BediEditor 1.2.0，MIT 许可。"
         );
     }
 }
