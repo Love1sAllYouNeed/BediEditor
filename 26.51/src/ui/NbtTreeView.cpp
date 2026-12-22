@@ -1,4 +1,4 @@
-#include "ui/NbtTreeView.h"
+﻿#include "ui/NbtTreeView.h"
 
 #include "diag/Log.h"
 #include "ui/UiHints.h"
@@ -15,6 +15,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <climits>
 #include <cstring>
 #include <ctime>
 #include <exception>
@@ -2020,6 +2021,29 @@ void NbtTreeView::drawListElements(CompoundTagVariant& var, std::string const& p
     }
 }
 
+namespace {
+
+// 行内输入框自适应宽度：取“当前文本”与“最小示例文本”的较宽者，再加内边距与光标余量；
+// 随字号缩放，并限制在可用宽度内（避免大字号 / 长数值 / 深缩进时被裁切）。
+float fitInputWidth(std::string const& text, std::string const& minSample, float maxAvail) {
+    float const fsz   = ImGui::GetFontSize();
+    float const pad   = fsz * 0.80f + 14.0f; // 光标 / 水平滚动 + 内边距余量
+    float const wText = ImGui::CalcTextSize(text.c_str()).x;
+    float const wMin  = std::max(ImGui::CalcTextSize(minSample.c_str()).x, fsz * 2.8f);
+    float       w     = std::max(wText, wMin) + pad;
+    w                 = std::max(w, fsz * 3.2f);
+    if (maxAvail > 0.0f) w = std::min(w, std::max(fsz * 3.2f, maxAvail));
+    return std::floor(w);
+}
+
+std::string fmtNum(double v, int prec) {
+    char b[64];
+    std::snprintf(b, sizeof(b), "%.*f", prec, v);
+    return std::string(b);
+}
+
+} // namespace
+
 void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std::string const& path) {
     ImGui::AlignTextToFramePadding();
     drawBadge(var.getId());
@@ -2027,15 +2051,39 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
     ImGui::TextUnformatted(name.c_str());
     ImGui::SameLine(0.0f, 12.0f);
 
+    // 行内输入框宽度自适应：按当前值 + 最小示例宽度估算（随字号缩放），保证数值/文本不被裁切；
+    // 步进按钮改为自绘（- / +），不再占用 ImGui 内置步进按钮的宽度（内置会把 SetNextItemWidth 分走约 2 个字号宽）。
+    float const frameH   = ImGui::GetFrameHeight();
+    float const availW   = std::max(0.0f, ImGui::GetContentRegionAvail().x);
+    float const stepW    = frameH * 2.0f + 8.0f;
+    float const numMaxW  = std::max(0.0f, availW - stepW - 6.0f);
+    float const plainMaxW = std::max(0.0f, availW - 6.0f);
+
+    // 自绘步进按钮：点击时先入撤销栈再改值（dir = -1 / +1）
+    auto drawStepper = [&](auto&& apply) {
+        ImGui::SameLine(0.0f, 4.0f);
+        ImGui::PushID("##nbtStep");
+        bool const dec = ImGui::Button("-", ImVec2(frameH, 0.0f));
+        ImGui::SameLine(0.0f, 2.0f);
+        bool const inc = ImGui::Button("+", ImVec2(frameH, 0.0f));
+        ImGui::PopID();
+        if (dec || inc) {
+            pushUndo("行内编辑");
+            mPendingEditSnapshot = false;
+            apply(dec ? -1 : 1);
+            markDirty();
+        }
+    };
+
     switch (var.getId()) {
     case Tag::Byte: {
         auto& t = var.get<ByteTag>();
         if (mHex) {
-            std::string key = path + "#h";
-            char        init[32];
+            std::string const key = path + "#h";
+            char              init[32];
             std::snprintf(init, sizeof(init), "%X", static_cast<unsigned>(static_cast<unsigned char>(t.data)));
-            auto& buf = bufFor(key, init, 32);
-            ImGui::SetNextItemWidth(80.0f);
+            auto&       buf = bufFor(key, init, 32);
+            ImGui::SetNextItemWidth(fitInputWidth(std::string(buf.data()), "FF", plainMaxW));
             bool changed = ImGui::InputText("##v", buf.data(), buf.size(), ImGuiInputTextFlags_CharsHexadecimal);
             if (ImGui::IsItemActivated()) noteInlineActivated();
             bool const done  = ImGui::IsItemDeactivatedAfterEdit();
@@ -2051,8 +2099,8 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
         } else {
             // Byte 一律按数字编辑（物品 Count 等字段不能用打勾表示）
             int v = static_cast<int>(t.data);
-            ImGui::SetNextItemWidth(80.0f);
-            bool changed = ImGui::InputInt("##v", &v);
+            ImGui::SetNextItemWidth(fitInputWidth(std::to_string(v), "-128", numMaxW));
+            bool changed = ImGui::InputInt("##v", &v, 0, 0);
             if (ImGui::IsItemActivated()) noteInlineActivated();
             bool const deact = ImGui::IsItemDeactivated();
             if (changed) {
@@ -2061,17 +2109,18 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
                 markDirty();
             }
             if (deact) mPendingEditSnapshot = false;
+            drawStepper([&](int dir) { t.data = static_cast<schar>(std::clamp(static_cast<int>(t.data) + dir, -128, 127)); });
         }
         break;
     }
     case Tag::Short: {
         auto& t = var.get<ShortTag>();
         if (mHex) {
-            std::string key = path + "#h";
-            char        init[32];
+            std::string const key = path + "#h";
+            char              init[32];
             std::snprintf(init, sizeof(init), "%X", static_cast<unsigned>(static_cast<unsigned short>(t.data)));
-            auto& buf = bufFor(key, init, 32);
-            ImGui::SetNextItemWidth(100.0f);
+            auto&       buf = bufFor(key, init, 32);
+            ImGui::SetNextItemWidth(fitInputWidth(std::string(buf.data()), "FFFF", plainMaxW));
             bool changed = ImGui::InputText("##v", buf.data(), buf.size(), ImGuiInputTextFlags_CharsHexadecimal);
             if (ImGui::IsItemActivated()) noteInlineActivated();
             bool const done  = ImGui::IsItemDeactivatedAfterEdit();
@@ -2086,8 +2135,8 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
             if (deact) mPendingEditSnapshot = false;
         } else {
             int v = static_cast<int>(t.data);
-            ImGui::SetNextItemWidth(100.0f);
-            bool changed = ImGui::InputInt("##v", &v);
+            ImGui::SetNextItemWidth(fitInputWidth(std::to_string(v), "-32768", numMaxW));
+            bool changed = ImGui::InputInt("##v", &v, 0, 0);
             if (ImGui::IsItemActivated()) noteInlineActivated();
             bool const deact = ImGui::IsItemDeactivated();
             if (changed) {
@@ -2096,17 +2145,18 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
                 markDirty();
             }
             if (deact) mPendingEditSnapshot = false;
+            drawStepper([&](int dir) { t.data = static_cast<short>(std::clamp(static_cast<int>(t.data) + dir, -32768, 32767)); });
         }
         break;
     }
     case Tag::Int: {
         auto& t = var.get<IntTag>();
         if (mHex) {
-            std::string key = path + "#h";
-            char        init[32];
+            std::string const key = path + "#h";
+            char              init[32];
             std::snprintf(init, sizeof(init), "%X", static_cast<unsigned>(t.data));
-            auto& buf = bufFor(key, init, 32);
-            ImGui::SetNextItemWidth(120.0f);
+            auto&       buf = bufFor(key, init, 32);
+            ImGui::SetNextItemWidth(fitInputWidth(std::string(buf.data()), "FFFFFFFF", plainMaxW));
             bool changed = ImGui::InputText("##v", buf.data(), buf.size(), ImGuiInputTextFlags_CharsHexadecimal);
             if (ImGui::IsItemActivated()) noteInlineActivated();
             bool const done  = ImGui::IsItemDeactivatedAfterEdit();
@@ -2120,9 +2170,9 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
             if (done) eraseBuf(key);
             if (deact) mPendingEditSnapshot = false;
         } else {
-            ImGui::SetNextItemWidth(120.0f);
-            int v = t.data;
-            bool changed = ImGui::InputInt("##v", &v);
+            ImGui::SetNextItemWidth(fitInputWidth(std::to_string(t.data), "-99999999", numMaxW));
+            int          v       = t.data;
+            bool         changed = ImGui::InputInt("##v", &v, 0, 0);
             if (ImGui::IsItemActivated()) noteInlineActivated();
             bool const deact = ImGui::IsItemDeactivated();
             if (changed) {
@@ -2131,17 +2181,21 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
                 markDirty();
             }
             if (deact) mPendingEditSnapshot = false;
+            drawStepper([&](int dir) {
+                long long nv = static_cast<long long>(t.data) + dir;
+                t.data       = static_cast<int>(std::clamp<long long>(nv, INT_MIN, INT_MAX));
+            });
         }
         break;
     }
     case Tag::Int64: {
         auto& t = var.get<Int64Tag>();
         if (mHex) {
-            std::string key = path + "#h";
-            char        init[32];
+            std::string const key = path + "#h";
+            char              init[32];
             std::snprintf(init, sizeof(init), "%llX", static_cast<unsigned long long>(t.data));
-            auto& buf = bufFor(key, init, 32);
-            ImGui::SetNextItemWidth(160.0f);
+            auto&       buf = bufFor(key, init, 32);
+            ImGui::SetNextItemWidth(fitInputWidth(std::string(buf.data()), "00000000", plainMaxW));
             bool changed = ImGui::InputText("##v", buf.data(), buf.size(), ImGuiInputTextFlags_CharsHexadecimal);
             if (ImGui::IsItemActivated()) noteInlineActivated();
             bool const done  = ImGui::IsItemDeactivatedAfterEdit();
@@ -2155,9 +2209,9 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
             if (done) eraseBuf(key);
             if (deact) mPendingEditSnapshot = false;
         } else {
-            ImGui::SetNextItemWidth(160.0f);
-            int64 v = t.data;
-            bool changed = ImGui::InputScalar("##v", ImGuiDataType_S64, &v);
+            ImGui::SetNextItemWidth(fitInputWidth(std::to_string(static_cast<long long>(t.data)), "-9999999999", plainMaxW));
+            int64        v       = t.data;
+            bool         changed = ImGui::InputScalar("##v", ImGuiDataType_S64, &v);
             if (ImGui::IsItemActivated()) noteInlineActivated();
             bool const deact = ImGui::IsItemDeactivated();
             if (changed) {
@@ -2172,8 +2226,8 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
     case Tag::Float: {
         auto& t = var.get<FloatTag>();
         float v = t.data;
-        ImGui::SetNextItemWidth(120.0f);
-        bool changed = ImGui::InputFloat("##v", &v, 0.1f, 1.0f, "%.3f");
+        ImGui::SetNextItemWidth(fitInputWidth(fmtNum(v, 3), "-9999.999", numMaxW));
+        bool changed = ImGui::InputFloat("##v", &v, 0.0f, 0.0f, "%.3f");
         if (ImGui::IsItemActivated()) noteInlineActivated();
         bool const deact = ImGui::IsItemDeactivated();
         if (changed) {
@@ -2182,13 +2236,14 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
             markDirty();
         }
         if (deact) mPendingEditSnapshot = false;
+        drawStepper([&](int dir) { t.data += static_cast<float>(dir) * 0.1f; });
         break;
     }
     case Tag::Double: {
         auto& t = var.get<DoubleTag>();
         double v = t.data;
-        ImGui::SetNextItemWidth(140.0f);
-        bool changed = ImGui::InputDouble("##v", &v, 0.1, 1.0, "%.4f");
+        ImGui::SetNextItemWidth(fitInputWidth(fmtNum(v, 4), "-9999.9999", numMaxW));
+        bool changed = ImGui::InputDouble("##v", &v, 0.0, 0.0, "%.4f");
         if (ImGui::IsItemActivated()) noteInlineActivated();
         bool const deact = ImGui::IsItemDeactivated();
         if (changed) {
@@ -2197,13 +2252,19 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
             markDirty();
         }
         if (deact) mPendingEditSnapshot = false;
+        drawStepper([&](int dir) { t.data += static_cast<double>(dir) * 0.1; });
         break;
     }
     case Tag::String: {
         auto& t = var.get<StringTag>();
         std::string const key = path + "#s";
         auto& buf = bufFor(key, static_cast<std::string const&>(t), 256);
-        ImGui::SetNextItemWidth(280.0f);
+        // 字符串：随内容自动加宽（封顶 720 与可用宽度），至少保留 220*字号缩放 的起始宽度
+        float const sc   = ImGui::GetFontSize() / 18.0f;
+        float const maxW = std::max(160.0f, std::min(availW - 6.0f, 720.0f));
+        float const minW = std::min(220.0f * sc, maxW);
+        float const w    = std::clamp(fitInputWidth(std::string(buf.data()), "", maxW), minW, maxW);
+        ImGui::SetNextItemWidth(w);
         bool changed = ImGui::InputText("##v", buf.data(), buf.size());
         if (ImGui::IsItemActivated()) noteInlineActivated();
         bool const done  = ImGui::IsItemDeactivatedAfterEdit();
