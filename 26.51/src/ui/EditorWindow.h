@@ -15,10 +15,12 @@ public:
 
 private:
     EditorWindow() = default;
-    bool mOpen = false;
+    bool  mOpen     = false;
+    float mOpenTime = 0.0f; // 打开时刻（窗口淡入动画用）
 
     void drawMapTab();
     void drawInspectorTab();
+    void drawSettingsTab();
     void drawAboutTab();
 };
 

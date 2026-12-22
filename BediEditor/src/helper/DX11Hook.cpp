@@ -3,6 +3,7 @@
 #include "diag/Log.h"
 #include "helper/InputHandler.h"
 #include "ui/EditorWindow.h"
+#include "ui/UiTheme.h"
 #include "world/WorldData.h"
 
 #include <backends/imgui_impl_dx11.h>
@@ -235,8 +236,12 @@ bool initGraphics(IDXGISwapChain* pSwapChain) {
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
         // 光标显隐由本模组自己管理（软件光标），避免 win32 后端每个平台帧改系统光标
         io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
-        // 中文字体：微软雅黑
-        io.Fonts->AddFontFromFileTTF("c:\\Windows\\Fonts\\msyh.ttc", 18.0f, NULL, io.Fonts->GetGlyphRangesChineseFull());
+        // 不写 imgui.ini（窗口/设置由本模组管理；界面设置保存到 mods/BediEditor/ui.json）
+        io.IniFilename = nullptr;
+        // 中文字体：微软雅黑；字号取自界面设置（默认 18 px）
+        int const fontPx = UiTheme::getInstance().desiredFontSize();
+        io.Fonts->AddFontFromFileTTF("c:\\Windows\\Fonts\\msyh.ttc", static_cast<float>(fontPx), NULL, io.Fonts->GetGlyphRangesChineseFull());
+        UiTheme::getInstance().noteBuiltFontSize(fontPx);
 
         ImGui_ImplDX11_Init(g_pd3d11Device, g_pd3d11DeviceContext);
         // 平台后端：键盘/文本输入依赖 WndProcHandler 的后端数据（bd），必须初始化
@@ -279,6 +284,9 @@ void renderImGuiFrame(ID3D11RenderTargetView* rtv) {
 
     // 输入必须在 NewFrame 前喂入，本帧生效
     InputHandler::feedIo();
+
+    // 界面主题：应用样式配色/背景不透明度、处理字号重建与延迟保存（必须在 NewFrame 前）
+    UiTheme::getInstance().prepareFrame();
 
     if (g_win32Inited) {
         ImGui_ImplWin32_NewFrame();

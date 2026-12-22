@@ -1,4 +1,5 @@
 ﻿#include "ui/ChunkPanel.h"
+#include "ui/UiTheme.h"
 
 #include "ui/MapView.h"
 #include "world/ChunkOps.h"
@@ -16,8 +17,6 @@
 namespace bedieditor {
 
 namespace {
-ImVec4 const kErr(1.0f, 0.45f, 0.45f, 1.0f);
-ImVec4 const kOk(0.55f, 0.90f, 0.55f, 1.0f);
 
 int const  kHsaTypes[]   = {1, 2, 3, 5};
 char const* kHsaNames[]  = {"1 下界要塞", "2 沼泽小屋", "3 海底神殿", "5 掠夺者前哨站"};
@@ -50,7 +49,7 @@ void ChunkPanel::draw() {
         ImGui::Text("正在执行：%s", st.label.c_str());
         ImGui::ProgressBar(st.progress, ImVec2(-1.0f, 0.0f));
     } else if (!st.message.empty()) {
-        ImGui::TextColored(st.error ? kErr : kOk, "%s", st.message.c_str());
+        ImGui::TextColored(st.error ? UiTheme::getInstance().errText() : UiTheme::getInstance().okText(), "%s", st.message.c_str());
     }
     ImGui::Separator();
 
@@ -71,7 +70,7 @@ void ChunkPanel::draw() {
         haveCur = true;
         ImGui::Text("当前区块：(%d, %d)（来自选中方块）", curCx, curCz);
     } else {
-        ImGui::TextColored(kErr, "当前区块：无（先在地图框选或用准星方块定位）");
+        ImGui::TextColored(UiTheme::getInstance().errText(), "当前区块：无（先在地图框选或用准星方块定位）");
     }
     int pcx = static_cast<int>(std::floor(w.playerX / 16.0f));
     int pcz = static_cast<int>(std::floor(w.playerZ / 16.0f));
@@ -90,10 +89,10 @@ void ChunkPanel::draw() {
     if (haveCur) {
         if (pr.valid && pr.cx == curCx && pr.cz == curCz) {
             if (pr.loaded) {
-                ImGui::TextColored(kOk, "  当前区块已加载 ✓");
+                ImGui::TextColored(UiTheme::getInstance().okText(), "  当前区块已加载 ✓");
             } else {
                 ImGui::TextColored(
-                    kErr,
+                    UiTheme::getInstance().errText(),
                     "  当前区块未加载 ✗（距玩家太远，服务端只加载玩家周围约 10 区块；请走近该区域再操作）"
                 );
             }

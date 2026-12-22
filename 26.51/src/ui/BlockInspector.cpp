@@ -1,4 +1,5 @@
-#include "ui/BlockInspector.h"
+﻿#include "ui/BlockInspector.h"
+#include "ui/UiTheme.h"
 
 #include "diag/Log.h"
 #include "ui/MapView.h"
@@ -154,14 +155,14 @@ void BlockInspector::draw() {
                     ImGui::TextUnformatted(result.c_str());
                 }
                 if (!s_tree.loaded()) {
-                    ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.45f, 1.0f), "树形解析失败：请切换到「SNBT 文本」页签查看原始数据。");
+                    ImGui::TextColored(UiTheme::getInstance().errText(), "树形解析失败：请切换到「SNBT 文本」页签查看原始数据。");
                 }
                 s_tree.draw();
                 ImGui::EndTabItem();
             }
             if (ImGui::BeginTabItem("SNBT 文本")) {
                 ImGui::TextUnformatted("高级：直接编辑 SNBT 文本（改完点写入）:");
-                ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.35f, 1.0f), "提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改。");
+                ImGui::TextColored(UiTheme::getInstance().warnText(), "提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改。");
                 ImGui::InputTextMultiline("##beNbtRaw", s_rawBuf, sizeof(s_rawBuf), ImVec2(-1, 220.0f));
                 if (ImGui::Button("写入 NBT##raw")) {
                     edit::Request r;

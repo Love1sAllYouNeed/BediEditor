@@ -1,4 +1,5 @@
 ﻿#include "ui/BiomePanel.h"
+#include "ui/UiTheme.h"
 
 #include "ui/MapView.h"
 #include "world/ChunkOps.h"
@@ -16,8 +17,6 @@
 namespace bedieditor {
 
 namespace {
-ImVec4 const kErr(1.0f, 0.45f, 0.45f, 1.0f);
-ImVec4 const kOk(0.55f, 0.90f, 0.55f, 1.0f);
 
 std::string toLower(std::string s) {
     for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -52,7 +51,7 @@ void BiomePanel::draw() {
         ImGui::Text("正在执行：%s", st.label.c_str());
         ImGui::ProgressBar(st.progress, ImVec2(-1.0f, 0.0f));
     } else if (!st.message.empty()) {
-        ImGui::TextColored(st.error ? kErr : kOk, "%s", st.message.c_str());
+        ImGui::TextColored(st.error ? UiTheme::getInstance().errText() : UiTheme::getInstance().okText(), "%s", st.message.c_str());
     }
     ImGui::Separator();
 
@@ -88,7 +87,7 @@ void BiomePanel::draw() {
         }
         ImGui::TextDisabled("将把选区内每一列的整列群系（所有 Y）改为下方所选群系。");
     } else {
-        ImGui::TextColored(kErr, "选区：无（右键拖动框选；Shift 加选 / Alt 减选；工具栏可切「新建/加选/减选」）");
+        ImGui::TextColored(UiTheme::getInstance().errText(), "选区：无（右键拖动框选；Shift 加选 / Alt 减选；工具栏可切「新建/加选/减选」）");
     }
 
     // ---- 当前群系（自动探测选中的方块）----

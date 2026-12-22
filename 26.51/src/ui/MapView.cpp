@@ -1,6 +1,7 @@
 #include "ui/MapView.h"
 
 #include "diag/Log.h"
+#include "ui/UiTheme.h"
 #include "world/BlockTex.h"
 #include "world/ChunkOps.h"
 #include "world/Snapshots.h"
@@ -52,7 +53,8 @@ void drawMarchingPath(ImDrawList* dl, ImVec2 const* pts, size_t count, bool clos
     float const dash   = 7.0f;
     float const gap    = 6.0f;
     float const period = dash + gap;
-    float const offset = std::fmod(time * 34.0f, period);
+    // 界面动画关闭时选框虚线静止（offset 固定为 0）
+    float const offset = UiTheme::getInstance().animations() ? std::fmod(time * 34.0f, period) : 0.0f;
     for (size_t i = 0; i + 1 < path.size(); ++i) {
         ImVec2 const a = path[i];
         ImVec2 const b = path[i + 1];
@@ -111,6 +113,9 @@ void MapView::onEnterWorld() {
     mSelVersion++;
     mHover        = HoverInfo{};
     mScans        = 0;
+    mZoomTarget   = mZoom;
+    mFollowSnap   = true;
+    mLastUpdate   = {};
     diag::log("MapView: onEnterWorld");
 }
 
@@ -133,6 +138,9 @@ void MapView::onLeaveWorld() {
     mRightSuppress = false;
     mSelVersion++;
     mHover = HoverInfo{};
+    mZoomTarget = mZoom;
+    mFollowSnap = true;
+    mLastUpdate = {};
     diag::log("MapView: onLeaveWorld");
 }
 
@@ -375,8 +383,31 @@ void MapView::onPlayerUpdate() {
     tex::frameReset(); // 每帧重置贴图加载预算
 
     if (mFollow) {
-        mCenterX = w.playerX;
-        mCenterZ = w.playerZ;
+        // 界面动画开启时平滑跟随玩家；关闭时直接吸附
+        bool const smooth = UiTheme::getInstance().animations() && !mFollowSnap;
+        if (!smooth) {
+            mCenterX    = w.playerX;
+            mCenterZ    = w.playerZ;
+            mFollowSnap = false;
+        } else {
+            float dt = 1.0f / 60.0f;
+            auto  now = std::chrono::steady_clock::now();
+            if (mLastUpdate.time_since_epoch().count() != 0) {
+                dt = std::chrono::duration<float>(now - mLastUpdate).count();
+                dt = std::clamp(dt, 0.0f, 0.10f);
+            }
+            float const k  = 1.0f - std::exp(-dt * 12.0f);
+            float const dx = w.playerX - mCenterX;
+            float const dz = w.playerZ - mCenterZ;
+            if (std::fabs(dx) + std::fabs(dz) < 0.02f) {
+                mCenterX = w.playerX;
+                mCenterZ = w.playerZ;
+            } else {
+                mCenterX += dx * k;
+                mCenterZ += dz * k;
+            }
+        }
+        mLastUpdate = std::chrono::steady_clock::now();
     }
 
     const int pcx = static_cast<int>(std::floor(w.playerX / 16.0));
@@ -492,12 +523,19 @@ void MapView::handleWheel() {
     ImVec2 center((mLastRectMin.x + mLastRectMax.x) * 0.5f, (mLastRectMin.y + mLastRectMax.y) * 0.5f);
     ImVec2 m = io.MousePos;
 
-    float worldX = mCenterX + (m.x - center.x) / mZoom;
-    float worldZ = mCenterZ + (m.y - center.y) / mZoom;
-    mZoom        = std::clamp(mZoom * (io.MouseWheel > 0 ? 1.2f : 1.0f / 1.2f), 1.0f, 64.0f);
-    mCenterX     = worldX - (m.x - center.x) / mZoom;
-    mCenterZ     = worldZ - (m.y - center.y) / mZoom;
-    mFollow      = false;
+    float const factor = (io.MouseWheel > 0 ? 1.2f : 1.0f / 1.2f);
+    if (UiTheme::getInstance().animations()) {
+        // 平滑缩放：只改目标值，由 drawCanvas 逐帧以鼠标为锚点插值
+        mZoomTarget = std::clamp(mZoomTarget * factor, 1.0f, 64.0f);
+    } else {
+        float worldX = mCenterX + (m.x - center.x) / mZoom;
+        float worldZ = mCenterZ + (m.y - center.y) / mZoom;
+        mZoom        = std::clamp(mZoom * factor, 1.0f, 64.0f);
+        mZoomTarget  = mZoom;
+        mCenterX     = worldX - (m.x - center.x) / mZoom;
+        mCenterZ     = worldZ - (m.y - center.y) / mZoom;
+    }
+    mFollow = false;
 }
 
 void MapView::pickBlockAt(int wx, int wz) {
@@ -544,9 +582,11 @@ void MapView::selectChunkAt(int wx, int wz) {
 }
 
 void MapView::resetView() {
-    mFollow = true;
-    mZoom   = 4.0f;
-    auto& w = world();
+    mFollow     = true;
+    mFollowSnap = true;
+    mZoom       = 4.0f;
+    mZoomTarget = 4.0f;
+    auto& w     = world();
     if (w.inWorld) {
         mCenterX = w.playerX;
         mCenterZ = w.playerZ;
@@ -554,10 +594,12 @@ void MapView::resetView() {
 }
 
 void MapView::selectBlock(int x, int y, int z) {
-    mPicked  = Picked{true, x, y, z};
-    mCenterX = static_cast<float>(x) + 0.5f;
-    mCenterZ = static_cast<float>(z) + 0.5f;
-    mFollow  = false;
+    mPicked     = Picked{true, x, y, z};
+    mCenterX    = static_cast<float>(x) + 0.5f;
+    mCenterZ    = static_cast<float>(z) + 0.5f;
+    mFollow     = false;
+    mFollowSnap = false;
+    mZoomTarget = mZoom;
 }
 
 // ---------------------------------------------------------------------------
@@ -720,6 +762,26 @@ void MapView::drawCanvas(ImVec2 rectMin, ImVec2 rectMax, bool hovered) {
 
     // 应用准星方块快照（按钮请求 → 游戏线程采集 → 这里生效）
     applyCrosshairSnapshot();
+
+    // 平滑缩放：界面动画开启时以鼠标为锚点逐帧 lerp 到目标缩放；关闭时立即到位
+    {
+        bool const anim = UiTheme::getInstance().animations();
+        if (!anim) {
+            mZoom = mZoomTarget;
+        } else if (mZoom != mZoomTarget) {
+            ImVec2 const c((rectMin.x + rectMax.x) * 0.5f, (rectMin.y + rectMax.y) * 0.5f);
+            ImVec2       m = ImGui::GetIO().MousePos;
+            if (!mHovered) m = c; // 鼠标不在画布内时以画布中心为锚点
+            float const wx = mCenterX + (m.x - c.x) / mZoom;
+            float const wz = mCenterZ + (m.y - c.y) / mZoom;
+            float const k  = 1.0f - std::exp(-UiTheme::getInstance().dt() * 18.0f);
+            float       nz = mZoom + (mZoomTarget - mZoom) * k;
+            if (std::fabs(nz - mZoomTarget) < 0.02f) nz = mZoomTarget;
+            mZoom    = std::clamp(nz, 1.0f, 64.0f);
+            mCenterX = wx - (m.x - c.x) / mZoom;
+            mCenterZ = wz - (m.y - c.y) / mZoom;
+        }
+    }
 
     // 左键拖拽平移地图（左键被 InvisibleButton 捕获，不会拖动窗口）
     if (mHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) mPanning = true;

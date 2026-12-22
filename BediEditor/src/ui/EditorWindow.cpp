@@ -1,4 +1,4 @@
-﻿#include "ui/EditorWindow.h"
+#include "ui/EditorWindow.h"
 
 #include "helper/InputHandler.h"
 #include "ui/BiomePanel.h"
@@ -7,11 +7,16 @@
 #include "ui/EntityInspector.h"
 #include "ui/MapView.h"
 #include "ui/PlayerPanel.h"
+#include "ui/SettingsPanel.h"
 #include "ui/StructurePanel.h"
+#include "ui/UiTheme.h"
 #include "world/ChunkOps.h"
 #include "world/WorldData.h"
 
 #include <imgui.h>
+
+#include <algorithm>
+#include <cmath>
 
 namespace bedieditor {
 
@@ -34,23 +39,35 @@ void EditorWindow::draw() {
     if (mOpen != s_wasOpen) {
         if (!mOpen) {
             InputHandler::restoreMouseState();
+        } else {
+            mOpenTime = static_cast<float>(ImGui::GetTime()); // 打开动画起点
         }
         s_wasOpen = mOpen;
     }
 
     if (!mOpen) return;
 
-    ImGui::SetNextWindowSize(ImVec2(760, 560), ImGuiCond_FirstUseEver);
+    // 窗口淡入动画（界面动画开启时约 0.20s；关闭时直接显示）
+    float const now    = static_cast<float>(ImGui::GetTime());
+    float       openA  = 1.0f;
+    if (UiTheme::getInstance().animations()) {
+        float const t = std::clamp((now - mOpenTime) / 0.20f, 0.0f, 1.0f);
+        openA         = 1.0f - std::pow(1.0f - t, 3.0f); // easeOutCubic
+    }
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, openA);
+
+    ImGui::SetNextWindowSize(ImVec2(820, 600), ImGuiCond_FirstUseEver);
     bool visible = ImGui::Begin("BediEditor - 世界编辑器", &mOpen, ImGuiWindowFlags_MenuBar);
 
     // 防崩溃：窗口不可见时跳过本帧内容（不访问游戏数据）
     if (!visible) {
         ImGui::End();
+        ImGui::PopStyleVar();
         return;
     }
 
     if (ImGui::BeginMenuBar()) {
-        ImGui::TextUnformatted("BediEditor 1.0.2");
+        ImGui::TextUnformatted("BediEditor 1.1.0");
         ImGui::EndMenuBar();
     }
 
@@ -61,7 +78,7 @@ void EditorWindow::draw() {
     {
         std::string const hint = ops::reloadHint();
         if (!hint.empty()) {
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.82f, 0.35f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Text, UiTheme::getInstance().warnText());
             ImGui::TextUnformatted(("提示：" + hint).c_str());
             ImGui::PopStyleColor();
             ImGui::SameLine();
@@ -99,6 +116,10 @@ void EditorWindow::draw() {
             BiomePanel::getInstance().draw();
             ImGui::EndTabItem();
         }
+        if (ImGui::BeginTabItem("设置")) {
+            drawSettingsTab();
+            ImGui::EndTabItem();
+        }
         if (ImGui::BeginTabItem("关于")) {
             drawAboutTab();
             ImGui::EndTabItem();
@@ -107,7 +128,10 @@ void EditorWindow::draw() {
     }
 
     ImGui::End();
+    ImGui::PopStyleVar();
 }
+
+void EditorWindow::drawSettingsTab() { SettingsPanel::getInstance().draw(); }
 
 void EditorWindow::drawMapTab() {
     MapView& map = MapView::getInstance();
@@ -140,9 +164,9 @@ void EditorWindow::drawMapTab() {
         auto modeBtn = [&](char const* label, MapView::SelMode m) {
             ImGui::SameLine();
             bool const active = map.selMode() == m;
-            if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.62f, 0.15f, 1.0f));
+            if (active) UiTheme::pushAccentButton();
             if (ImGui::Button(label)) map.setSelMode(m);
-            if (active) ImGui::PopStyleColor();
+            if (active) UiTheme::popAccentButton();
         };
         modeBtn("新建", MapView::SelMode::Replace);
         modeBtn("加选", MapView::SelMode::Add);
@@ -187,9 +211,21 @@ void EditorWindow::drawInspectorTab() {
 }
 
 void EditorWindow::drawAboutTab() {
-    ImGui::TextUnformatted("BediEditor 1.0.2");
+    ImGui::TextUnformatted("BediEditor 1.1.0");
     ImGui::TextUnformatted("游戏内世界编辑器（LeviLamina Client），功能对齐 BedrockMap。");
     ImGui::Separator();
+
+    if (ImGui::CollapsingHeader("界面与设置", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::TextWrapped(
+            "「设置」页：深色 / 浅色模式、主题颜色（8 个预设 + 自定义取色）、字体大小（14–24 px，默认 18，松手后重建微软雅黑字体图集）、"
+            "背景不透明度（30%%–100%%，作用于窗口 / 面板 / 弹窗 / 标题栏）、界面动画开关（窗口淡入、地图平滑缩放与跟随、选框流动虚线、"
+            "「已修改」闪烁提示；关闭后立即切换、虚线静止）。设置即时生效并自动保存到 mods/BediEditor/ui.json。"
+        );
+        ImGui::TextWrapped(
+            "全部界面（地图工具栏、各功能页、NBT 树、设置页、关于页）的文字颜色/按钮/选中行/页签/提示色都跟随深色·浅色与主题色；"
+            "地图画布本身保持暗色底图（避免浅色模式下地图对比度变差）。"
+        );
+    }
 
     if (ImGui::CollapsingHeader("数据源与线程模型", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::TextWrapped(
@@ -323,7 +359,7 @@ void EditorWindow::drawAboutTab() {
         ImGui::TextWrapped(
             "参考：bedrock-dev/BedrockMap（功能与格式）、bedrock-level（LevelDB / HSA / mcstructure 格式）、"
             "CoralFans-Dev/CoralMap（DX11 / ImGui 接入，CC0）、LeviLamina（加载器）。"
-            "BediEditor 1.0.2，MIT 许可。"
+            "BediEditor 1.1.0，MIT 许可。"
         );
     }
 }

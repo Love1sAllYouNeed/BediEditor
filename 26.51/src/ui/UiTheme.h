@@ -1,0 +1,90 @@
+#pragma once
+
+#include <imgui.h>
+
+#include <chrono>
+#include <string>
+
+namespace bedieditor {
+
+// 界面外观设置（「设置」页可调；保存在 mods/BediEditor/ui.json）
+struct UiSettings {
+    float fontSize   = 18.0f;                        // 字号 px（14..24；松手后重建字体图集）
+    bool  dark       = true;                         // true=深色 / false=浅色
+    bool  animations = true;                         // 窗口淡入、地图平滑缩放/跟随、选框流动、闪烁提示
+    int   accentIdx  = 0;                            // 主题色：0..7 预设；kCustomAccentIndex=自定义
+    float accentRgb[3] = {0.26f, 0.62f, 0.96f};      // 自定义主题色（0..1）
+    float bgOpacity  = 0.94f;                        // 窗口/面板/弹窗背景不透明度（0.30..1.00）
+};
+
+// 全局界面主题：样式配色（深/浅色 + 主题色 + 背景不透明度）、字体大小、界面动画开关、设置持久化。
+class UiTheme {
+public:
+    static UiTheme& getInstance();
+
+    static constexpr int kMinFontSize       = 14;
+    static constexpr int kMaxFontSize       = 24;
+    static constexpr int kAccentPresetCount = 8;
+    static constexpr int kCustomAccentIndex = kAccentPresetCount;
+
+    static char const* accentPresetName(int index);
+    static ImVec4      accentPresetColor(int index);
+
+    // 从 mods/BediEditor/ui.json 载入（Mod load() 时调用；此时 ImGui 尚未创建）
+    void load();
+    // 立即写盘（设置改动后由 commit()/prepareFrame() 延迟保存；卸载时调用 flush）
+    void save();
+    void flush();
+
+    UiSettings&       settings() { return mSettings; }
+    UiSettings const& settings() const { return mSettings; }
+    // 设置改动后调用：应用样式、安排字体重建/保存
+    void commit();
+    // 恢复默认设置（并生效、保存）
+    void resetDefaults();
+
+    // 字体：创建字体图集前取应加载的字号；加载完成后登记
+    int  desiredFontSize() const;
+    void noteBuiltFontSize(int px);
+
+    // 每帧在 ImGui::NewFrame 之前调用：应用样式、重建字体（去抖）、设置预览缩放、保存设置
+    void prepareFrame();
+
+    // ---- 查询（其他界面用）----
+    bool  dark() const { return mSettings.dark; }
+    bool  animations() const { return mSettings.animations; }
+    float time() const { return static_cast<float>(ImGui::GetTime()); }
+    float dt() const;
+
+    ImVec4 accent() const;
+    ImVec4 accentText() const;    // 主题色底上的文字色（按亮度自动取黑/白）
+    ImVec4 warnText() const;      // 提示 / 警告文字
+    ImVec4 okText() const;        // 成功文字
+    ImVec4 errText() const;       // 错误文字
+    ImVec4 mutedText() const;     // 次要文字
+    ImU32  accentU32(float alpha = 1.0f) const;
+    ImU32  selectionRowColor() const; // NBT 选中行高亮
+
+    // 以主题色高亮显示“当前选中”的按钮：push 后画按钮再 pop
+    static void pushAccentButton();
+    static void popAccentButton();
+
+private:
+    UiTheme() = default;
+
+    void        applyStyle();
+    bool        rebuildFontAt(int px);
+    void        clampSettings();
+    std::string configPath() const;
+
+    UiSettings mSettings;
+    bool       mLoaded = false;
+
+    int    mBuiltFontSize      = 18;
+    bool   mFontRebuildPending = false;
+    bool   mSavePending        = false;
+    std::chrono::steady_clock::time_point mFontDirtyAt{};
+    std::chrono::steady_clock::time_point mSaveAt{};
+};
+
+} // namespace bedieditor

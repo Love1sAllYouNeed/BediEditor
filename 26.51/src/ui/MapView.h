@@ -3,6 +3,7 @@
 #include "world/Selection.h"
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <mutex>
@@ -154,7 +155,10 @@ private:
     float  mCenterX = 0.0f;
     float  mCenterZ = 0.0f;
     float  mZoom    = 4.0f;
+    float  mZoomTarget = 4.0f; // 平滑缩放目标（界面动画开启时 lerp 到它）
     bool   mFollow  = true;
+    bool   mFollowSnap = true; // 进世界 / 重置视口后的第一帧直接吸附到玩家
+    std::chrono::steady_clock::time_point mLastUpdate{};
 
     bool     mHovered     = false;
     bool     mPanning     = false; // 左键拖拽平移中

@@ -1,4 +1,5 @@
-#include "ui/EntityInspector.h"
+﻿#include "ui/EntityInspector.h"
+#include "ui/UiTheme.h"
 
 #include "diag/Log.h"
 #include "world/EditQueue.h"
@@ -179,7 +180,7 @@ void EntityInspector::draw() {
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("SNBT 文本")) {
-            ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.35f, 1.0f), "提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改。");
+            ImGui::TextColored(UiTheme::getInstance().warnText(), "提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改。");
             ImGui::InputTextMultiline("##entityNbtRaw", mRawBuf, sizeof(mRawBuf), ImVec2(-1, 200.0f));
             if (ImGui::Button("写入 NBT##eraw")) {
                 edit::Request r;

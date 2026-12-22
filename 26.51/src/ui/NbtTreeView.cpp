@@ -1,6 +1,7 @@
-#include "ui/NbtTreeView.h"
+﻿#include "ui/NbtTreeView.h"
 
 #include "diag/Log.h"
+#include "ui/UiTheme.h"
 
 #include <ll/api/mod/NativeMod.h>
 
@@ -9,6 +10,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -25,10 +27,7 @@ namespace bedieditor {
 
 namespace {
 
-ImVec4 const kErrorColor(1.0f, 0.45f, 0.45f, 1.0f);
-ImVec4 const kOkColor(0.55f, 0.90f, 0.55f, 1.0f);
 
-ImU32 const kSelectedRowColor = IM_COL32(60, 130, 235, 80);
 
 std::string toLower(std::string s) {
     for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -1565,7 +1564,7 @@ void NbtTreeView::drawRowSelection(std::string const& path) {
 
     if (mSelected.find(path) != mSelected.end()) {
         // 在行绘制前画半透明蓝色高亮背景
-        ImGui::GetWindowDrawList()->AddRectFilled(rmin, rmax, kSelectedRowColor, 2.0f);
+        ImGui::GetWindowDrawList()->AddRectFilled(rmin, rmax, UiTheme::getInstance().selectionRowColor(), 2.0f);
     }
 }
 
@@ -1607,7 +1606,7 @@ void NbtTreeView::draw() {
     bool const searching = mSearch[0] != 0;
 
     // 提示：NBT 可能被游戏/其它操作改动，建议每次编辑前先重新读取，避免用旧数据覆盖
-    ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.35f, 1.0f), "提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改 / 写入。");
+    ImGui::TextColored(UiTheme::getInstance().warnText(), "提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改 / 写入。");
     {
         ImVec4 const dis = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
         ImGui::PushStyleColor(ImGuiCol_Text, dis);
@@ -1643,7 +1642,12 @@ void NbtTreeView::draw() {
     }
     if (mDirty) {
         ImGui::SameLine();
-        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "已修改（未写入）");
+        ImVec4 c = UiTheme::getInstance().warnText();
+        if (UiTheme::getInstance().animations()) {
+            // 未写入提示闪烁（界面动画开启时）
+            c.w = 0.55f + 0.45f * (0.5f + 0.5f * std::sin(UiTheme::getInstance().time() * 4.0f));
+        }
+        ImGui::TextColored(c, "已修改（未写入）");
     }
     if (!mSelected.empty()) {
         ImGui::SameLine();
@@ -1651,7 +1655,7 @@ void NbtTreeView::draw() {
     }
     // 工具栏下方状态行：警告=红，成功=绿
     if (!mStatus.empty()) {
-        ImGui::TextColored(mStatusError ? kErrorColor : kOkColor, "%s", mStatus.c_str());
+        ImGui::TextColored(mStatusError ? UiTheme::getInstance().errText() : UiTheme::getInstance().okText(), "%s", mStatus.c_str());
     }
     ImGui::Separator();
 
@@ -1763,7 +1767,7 @@ void NbtTreeView::draw() {
             ImGui::TextDisabled("值填数字，如 5、-3、0x1F");
         }
         if (!mAddError.empty()) {
-            ImGui::TextColored(kErrorColor, "%s", mAddError.c_str());
+            ImGui::TextColored(UiTheme::getInstance().errText(), "%s", mAddError.c_str());
         }
         if (ImGui::Button("添加") || enter) {
             if (doAddChild()) {
@@ -1789,7 +1793,7 @@ void NbtTreeView::draw() {
         ImGui::InputText("说明", mExportDesc, sizeof(mExportDesc));
         ImGui::TextDisabled("保存到 mods/BediEditor/snippets/<安全文件名>.json");
         if (!mExportError.empty()) {
-            ImGui::TextColored(kErrorColor, "%s", mExportError.c_str());
+            ImGui::TextColored(UiTheme::getInstance().errText(), "%s", mExportError.c_str());
         }
         if (ImGui::Button("导出")) {
             if (doExportSnippet()) {
@@ -1825,7 +1829,7 @@ void NbtTreeView::draw() {
                     ImGui::TextDisabled("— %s", utf8Truncate(s.description, 80).c_str());
                 }
                 if (!s.error.empty()) {
-                    ImGui::TextColored(kErrorColor, "格式错误：%s", s.error.c_str());
+                    ImGui::TextColored(UiTheme::getInstance().errText(), "格式错误：%s", s.error.c_str());
                 } else {
                     ImGui::TextDisabled("%s", utf8Truncate(s.snbt, 180).c_str());
                 }
@@ -1839,7 +1843,7 @@ void NbtTreeView::draw() {
         ImGui::EndChild();
 
         if (!mImportError.empty()) {
-            ImGui::TextColored(kErrorColor, "%s", mImportError.c_str());
+            ImGui::TextColored(UiTheme::getInstance().errText(), "%s", mImportError.c_str());
         }
         if (ImGui::Button("关闭")) {
             mImportError.clear();

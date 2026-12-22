@@ -1,4 +1,5 @@
 ﻿#include "ui/StructurePanel.h"
+#include "ui/UiTheme.h"
 
 #include "ui/MapView.h"
 #include "world/ChunkOps.h"
@@ -15,8 +16,6 @@
 namespace bedieditor {
 
 namespace {
-ImVec4 const kErr(1.0f, 0.45f, 0.45f, 1.0f);
-ImVec4 const kOk(0.55f, 0.90f, 0.55f, 1.0f);
 } // namespace
 
 StructurePanel& StructurePanel::getInstance() {
@@ -41,7 +40,7 @@ void StructurePanel::draw() {
         ImGui::Text("正在执行：%s", st.label.c_str());
         ImGui::ProgressBar(st.progress, ImVec2(-1.0f, 0.0f));
     } else if (!st.message.empty()) {
-        ImGui::TextColored(st.error ? kErr : kOk, "%s", st.message.c_str());
+        ImGui::TextColored(st.error ? UiTheme::getInstance().errText() : UiTheme::getInstance().okText(), "%s", st.message.c_str());
     }
     ImGui::Separator();
 
@@ -64,7 +63,7 @@ void StructurePanel::draw() {
     } else if (pk.valid) {
         ImGui::Text("  未框选（当前选中方块 %d, %d, %d，将以它为中心的 1×1 列）", pk.x, pk.y, pk.z);
     } else {
-        ImGui::TextColored(kErr, "  没有选区：请先在地图框选，或点下面按钮用准星方块定位。");
+        ImGui::TextColored(UiTheme::getInstance().errText(), "  没有选区：请先在地图框选，或点下面按钮用准星方块定位。");
     }
     if (ImGui::Button("用准星方块作为选区")) {
         map.selectCrosshairBlock();
