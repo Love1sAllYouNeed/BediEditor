@@ -11,37 +11,25 @@
 #include "world/WorldData.h"
 
 #include <ll/api/memory/Hook.h>
+#ifdef BEDI_VERSION_26_51
+#include <ll/api/service/TargetedBedrock.h>
+#include <mc/client/game/MinecraftGame.h>
+#endif
 #include <mc/client/game/ClientInstance.h>
 #include <mc/client/player/LocalPlayer.h>
 
 namespace bedieditor {
 
-// 钩 ClientInstance::update：追踪进世界/换维度，提供玩家位置与世界数据源
-LL_TYPE_INSTANCE_HOOK(
-    ClientInstanceUpdateHook,
-    ll::memory::HookPriority::Normal,
-    ClientInstance,
-    &ClientInstance::$update,
-    bool,
-    bool isInitFinished,
-    bool allowGameUpdate
-) {
-    static bool s_firstLogged = false;
-    if (!s_firstLogged) {
-        s_firstLogged = true;
-        diag::log("ClientInstanceUpdateHook: first call");
-    }
-
-    bool result = origin(isInitFinished, allowGameUpdate);
-
+// 每帧客户端逻辑：追踪进世界/换维度、玩家位置、地图扫描、客户端快照、IME 同步
+inline void handleClientTick(ClientInstance* ci) {
     // 输入法开关（必须在游戏主线程调用；编辑器打开时解除 IME，避免中文输入法吞掉字母键）
     DX11Hook::syncImeWithEditor();
 
-    auto* player          = this->getLocalPlayer();
-    bool  isPlayerInWorld = player && this->isWorldActive();
+    LocalPlayer* player          = ci ? ci->getLocalPlayer() : nullptr;
+    bool         isPlayerInWorld = player && ci->isWorldActive();
 
-    static bool         s_wasInWorld = false;
-    static int          s_dimId      = -1;
+    static bool         s_wasInWorld     = false;
+    static int          s_dimId          = -1;
     static BlockSource* s_listenerSource = nullptr;
 
     if (isPlayerInWorld) {
@@ -53,8 +41,8 @@ LL_TYPE_INSTANCE_HOOK(
             s_dimId      = playerDimId;
             diag::log("ClientInstanceUpdateHook: enter world (dim=%d)", playerDimId);
 
-            InputHandler::setClientInstance(this);
-            worldState.client  = this;
+            InputHandler::setClientInstance(ci);
+            worldState.client  = ci;
             worldState.dimId   = playerDimId;
             worldState.inWorld = true;
 
@@ -113,9 +101,49 @@ LL_TYPE_INSTANCE_HOOK(
             ops::clearReloadHint();
         }
     }
+}
 
+#ifdef BEDI_VERSION_26_51
+// 1.26.51 / LL 26.51.9：符号数据里没有 ClientInstance::$update / $frameUpdate（链接会缺符号），
+// 改钩 MinecraftGame::$update（void，符号数据里有；Lamium 0.4.0 也用它），ClientInstance 用 ll::service::getClientInstance() 取。
+LL_TYPE_INSTANCE_HOOK(
+    ClientInstanceUpdateHook,
+    ll::memory::HookPriority::Normal,
+    MinecraftGame,
+    &MinecraftGame::$update,
+    void
+) {
+    static bool s_firstLogged = false;
+    if (!s_firstLogged) {
+        s_firstLogged = true;
+        diag::log("ClientInstanceUpdateHook: first call (MinecraftGame::update)");
+    }
+    origin();
+    auto clientOpt = ll::service::getClientInstance();
+    handleClientTick(clientOpt.as_ptr());
+}
+#else
+// 26.60：钩 ClientInstance::update(bool isInitFinished, bool allowGameUpdate)
+LL_TYPE_INSTANCE_HOOK(
+    ClientInstanceUpdateHook,
+    ll::memory::HookPriority::Normal,
+    ClientInstance,
+    &ClientInstance::$update,
+    bool,
+    bool isInitFinished,
+    bool allowGameUpdate
+) {
+    static bool s_firstLogged = false;
+    if (!s_firstLogged) {
+        s_firstLogged = true;
+        diag::log("ClientInstanceUpdateHook: first call");
+    }
+
+    bool result = origin(isInitFinished, allowGameUpdate);
+    handleClientTick(this);
     return result;
 }
+#endif
 
 // 服务端线程每帧（ServerLevelTickEvent 监听器调用）：
 // 所有对服务端世界（Level / 服务端区块源 / DB）的读写都放在这里，避免在客户端线程跨线程改世界。

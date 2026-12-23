@@ -1,4 +1,4 @@
-﻿#include "ui/MapView.h"
+#include "ui/MapView.h"
 
 #include "diag/Log.h"
 #include "ui/UiTheme.h"
@@ -20,6 +20,13 @@
 namespace bedieditor {
 
 namespace {
+
+// 1.26.51 的 BlockType::mMaterial 是 Material 对象；1.26.60 是 TypedStorage 包装（支持 ->）。模板里 if constexpr 才能只编译一支。
+template <class BlockTypeT>
+auto blockMaterialType(BlockTypeT const& bt) {
+    if constexpr (requires { bt.mMaterial->mType; }) return bt.mMaterial->mType;
+    else return bt.mMaterial.mType;
+}
 
 // 游戏地图色（0xAARRGGBB）→ ImGui ImU32（R 在最低字节）
 uint32_t argbToImGui(int argb) {
@@ -47,7 +54,7 @@ void drawMarchingPath(ImDrawList* dl, ImVec2 const* pts, size_t count, bool clos
     float const gap    = 6.0f;
     float const period = dash + gap;
     // 界面动画关闭时选框虚线静止（offset 固定为 0）
-    float const offset = UiTheme::getInstance().animMarch() ? std::fmod(time * 34.0f, period) : 0.0f;
+    float const offset = UiTheme::getInstance().animations() ? std::fmod(time * 34.0f, period) : 0.0f;
     for (size_t i = 0; i + 1 < path.size(); ++i) {
         ImVec2 const a = path[i];
         ImVec2 const b = path[i + 1];
@@ -249,7 +256,9 @@ bool MapView::scanChunk(int cx, int cz) {
                     Block const& b  = chunk->getBlock(loc);
                     std::string  nm = b.getTypeName();
                     if (nm == "minecraft:air" || nm == "minecraft:client_request_placeholder_block") continue;
-                    auto mt = b.getBlockType().mMaterial->mType;
+                    // 1.26.51 的 BlockType::mMaterial 是 Material 对象；1.26.60 是 TypedStorage 包装（支持 ->）
+                    auto const& bt = b.getBlockType();
+                    auto        mt = blockMaterialType(bt);
                     if (mt == MaterialType::Glass || mt == MaterialType::StructureVoid
                         || mt == MaterialType::Barrier || mt == MaterialType::Portal) {
                         continue;
@@ -375,7 +384,7 @@ void MapView::onPlayerUpdate() {
 
     if (mFollow) {
         // 界面动画开启时平滑跟随玩家；关闭时直接吸附
-        bool const smooth = UiTheme::getInstance().animMap() && !mFollowSnap;
+        bool const smooth = UiTheme::getInstance().animations() && !mFollowSnap;
         if (!smooth) {
             mCenterX    = w.playerX;
             mCenterZ    = w.playerZ;
@@ -515,7 +524,7 @@ void MapView::handleWheel() {
     ImVec2 m = io.MousePos;
 
     float const factor = (io.MouseWheel > 0 ? 1.2f : 1.0f / 1.2f);
-    if (UiTheme::getInstance().animMap()) {
+    if (UiTheme::getInstance().animations()) {
         // 平滑缩放：只改目标值，由 drawCanvas 逐帧以鼠标为锚点插值
         mZoomTarget = std::clamp(mZoomTarget * factor, 1.0f, 64.0f);
     } else {
@@ -756,7 +765,7 @@ void MapView::drawCanvas(ImVec2 rectMin, ImVec2 rectMax, bool hovered) {
 
     // 平滑缩放：界面动画开启时以鼠标为锚点逐帧 lerp 到目标缩放；关闭时立即到位
     {
-        bool const anim = UiTheme::getInstance().animMap();
+        bool const anim = UiTheme::getInstance().animations();
         if (!anim) {
             mZoom = mZoomTarget;
         } else if (mZoom != mZoomTarget) {

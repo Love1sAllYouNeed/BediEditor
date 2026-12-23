@@ -1,4 +1,6 @@
-# BediEditor 安装与使用
+# BediEditor 安装与使用（Minecraft 1.26.51 / LeviLamina 26.51.9）
+
+> 本分支（`mc-1.26.51`）是 **1.26.51 兼容分支**（[`main`](https://github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/tree/main) 分支为 1.26.60 主线）；版本差异、依赖与验证清单见 `docs/PORTING-26.51.md`。
 
 ## 安装（LeviLauncher / LeviMC / lip，推荐）
 
@@ -21,7 +23,7 @@
    └── manifest.json
    ```
 
-2. 启动 Minecraft（LeviLamina Client 26.60.x，1.26.60.x），进入世界。
+2. 启动 Minecraft（LeviLamina Client 26.51.9，1.26.51.x），进入世界。
 3. 按 **M** 打开编辑器主窗口（再按 M 或 Esc 关闭）。
 
 ## 已实现（v1）
@@ -147,12 +149,12 @@
 - 尚未在真实游戏内验证（构建通过 + 静态审查完成）。首次进游戏如有异常请回报：
   现象 + 是否单人/联机 + 崩溃日志（若有）。
 
-## 当前构建（v1.4.0 正式版）
+## 当前构建（v1.4.0 正式版，1.26.51 分支）
 
-- 发布包：GitHub **Releases** 页的 `BediEditor-v1.4.0-mc1.26.60-ll26.60.x.zip`（解压到 `<instance>/mods/` 即可）
-- release: `dist/mods/BediEditor/BediEditor.dll`（26.60 主线）
-  SHA-256 `C6BEAAA996246D894E7365F6A2BCBE18A25730240D1C556659BFA3EEF0697029`
-- 1.26.51 兼容版见 Releases 页 `BediEditor-v1.4.0-mc1.26.51-ll26.51.9.zip`（源码在 `mc-1.26.51` 分支；差异与验证清单见该分支 `docs/PORTING-26.51.md`）
+- 发布包：GitHub **Releases** 页的 `BediEditor-v1.4.0-mc1.26.51-ll26.51.9.zip`（解压到 `<instance>/mods/` 即可）
+- release: `dist/mods/BediEditor/BediEditor.dll`（26.51 分支）
+  SHA-256 `A658CB2662C75E6842B184C36803905B3B1A7B27BB1AA72EBB054957B1D8E942`
+- 26.60 主线发布包：Releases 页 `BediEditor-v1.4.0-mc1.26.60-ll26.60.x.zip`（源码在 `main` 分支）
 
 ## 界面说明（1.3.0）
 

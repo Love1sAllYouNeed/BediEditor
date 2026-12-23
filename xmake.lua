@@ -1,5 +1,6 @@
-﻿-- BediEditor：游戏内世界编辑器（LeviLamina Client 原生模组）
--- 版本基线：Minecraft Bedrock 1.26.60.x / LeviLamina Client 26.60.x / Windows x64 / clang-cl
+﻿-- BediEditor（1.26.51 兼容分支）：游戏内世界编辑器（LeviLamina Client 原生模组）
+-- 版本基线：Minecraft Bedrock 1.26.51.x / LeviLamina Client 26.51.9 / Windows x64 / clang-cl
+-- 26.60 主线见 ../BediEditor；本目录只面向 1.26.51，源码与主线保持一致，差异集中在依赖版本与版本相关 API。
 add_rules("mode.debug", "mode.release")
 set_license("MIT")
 set_policy("package.requires_lock", true)
@@ -14,8 +15,8 @@ option_end()
 -- 本地 xmake-repo（已对包下载 URL 做 gh-proxy 镜像处理，含自写 client-sdk 配方）
 add_repositories("levimc-repo xmake-repo")
 
--- LeviLamina 客户端 SDK（预编译运行时 + 头文件 + 导入库）
-add_requires("levilamina-client-sdk 26.60.4", {configs = {shared = true}})
+-- LeviLamina 客户端 SDK（预编译运行时 + 头文件 + 导入库）；26.51 分支用 26.51.9
+add_requires("levilamina-client-sdk 26.51.9", {configs = {shared = true}})
 add_requires("levibuildscript")
 add_requires("imgui v1.91.9", {configs = {shared = false, win32 = true, dx11 = true}})
 add_requires("nlohmann_json v3.12.0")

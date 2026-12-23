@@ -1,122 +1,72 @@
 <p align="center"><img src="logo.png" width="128" alt="BediEditor logo"></p>
 
-# BediEditor
+# BediEditor 1.4.0（Minecraft 1.26.51 兼容版）
 
-Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 模组 + ImGui 界面）。
+Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 模组，ImGui 界面）。
+功能对齐 BedrockMap：地图、群系编辑、HSA（结构刷怪点）、区块复制粘贴、结构导出/导入、
+方块实体 / 实体 / 玩家 NBT 编辑；界面设置（深/浅色、主题色、字号、不透明度、动画、导航栏、页面描述、提示框、布局）。
 
-功能对齐 BedrockMap：**地图**、**群系编辑**、**HSA（硬编码结构刷怪点）**、**区块复制 / 粘贴**、
-**结构导出 / 导入（.mcstructure）**、**方块实体 / 实体 / 玩家 NBT 编辑**，以及**界面设置 / 主题美化**
-（深色·浅色、主题色、字体大小、背景不透明度、界面动画、顶部导航栏样式、页面描述/提示框、群系列表高度；保存到 `ui.json`）。
-
-> 本项目是非官方社区模组，与 Mojang / Microsoft / LiteLDev 无关。修改世界数据前请先备份存档。
->
-> 仓库：<https://github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor> ・发布包与更新记录见 [Releases](https://github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/releases) 与 [CHANGELOG.md](CHANGELOG.md)。
->
-> 资源页 / LeviLauncher：<https://levimc.org/zh-Hans/mods/github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/> ・以 [lip.toml](lip.toml) 发布（LeviMC 目录收录中，见[下方](#levimc--levilauncher-模组页面)）。
-
-## 分支与版本
-
-仓库采用**根目录布局 + git 分支**管理两个 Minecraft 版本（不再用嵌套子目录，方便 LeviMC 官网索引）：
-
-| 分支 | lip 变体 | Minecraft | LeviLamina Client | 发布包（Releases） |
-|---|---|---|---|---|
-| `main`（本分支） | `""`（默认）、`26_60` | 1.26.60.x | 26.60.x（≥26.60.8） | `BediEditor-v1.4.0-mc1.26.60-ll26.60.x.zip` |
-| [`mc-1.26.51`](https://github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/tree/mc-1.26.51) | `26_51` | 1.26.51.x | 26.51.9 | `BediEditor-v1.4.0-mc1.26.51-ll26.51.9.zip` |
-
-- 两个分支的源码只差 2 个文件（客户端钩子入口、`BlockType::mMaterial` 兼容）；工程、构建命令与文档结构完全相同。
-- 两个构建共用同一个版本标签（如 `v1.4.0`，两个 zip 在同一个 Release 中）；26.51 的差异说明、离线数据核对与实机验证清单见 [`mc-1.26.51` 分支的 `docs/PORTING-26.51.md`](https://github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/blob/mc-1.26.51/docs/PORTING-26.51.md)。
+- **本分支**：`mc-1.26.51`（根目录布局；26.60 主线在 [`main`](https://github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/tree/main) 分支）
+- **兼容版本**：Minecraft **1.26.51.x** + LeviLamina Client **26.51.9**
+  （对应发布包 `BediEditor-v1.4.0-mc1.26.51-ll26.51.9.zip`，与 26.60 构建在同一个 Release）
+- 本版 DLL SHA-256：`A658CB2662C75E6842B184C36803905B3B1A7B27BB1AA72EBB054957B1D8E942`
+- 与 `main`（26.60）的功能/源码差异只有 2 个文件（客户端钩子入口、`BlockType::mMaterial` 兼容），
+  详见 `docs/PORTING-26.51.md`。
 
 ## 安装
 
-**方式一：LeviLauncher → 资源中心 → LeviMC（推荐，自动更新）**
+### LeviLauncher / LeviMC 或 lip（推荐）
 
-在 LeviLauncher 的「资源中心」卡片打开 **LeviMC**，搜索 `BediEditor`（或直接打开上面的资源页），点安装并选择实例。
-默认安装 1.26.60 构建；**1.26.51 实例请在模组页面把变体切换到 `26_51`**（或使用 `levimc://install/github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor?variant=26_51&side=client`）。
+- **LeviLauncher**：资源中心 → **LeviMC** → 搜索 `BediEditor` → 选择实例安装。默认变体为 1.26.60 构建；**1.26.51 实例请在模组页面把变体切到 `26_51`**。
+- **lip**：`lip install github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor`（默认 1.26.60）或 `lip install github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor#26_51`（1.26.51）。
+- 资源页：<https://levimc.org/zh-Hans/mods/github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/>（包文件为仓库根 `lip.toml`，两个变体分别对应 1.26.60 与 1.26.51 构建）。
 
-**方式二：lip 包管理器**
+### 手动安装
 
-```powershell
-lip install github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor            # 默认变体：1.26.60 / LL 26.60.x
-lip install github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor#26_51      # 变体 26_51：1.26.51 / LL 26.51.9
-```
+1. 把发布包里的 `BediEditor/` 文件夹解压到 LeviLauncher 实例的 `mods/` 目录（最终为 `mods/BediEditor/BediEditor.dll` + `manifest.json`）。
+   （只复制 `BediEditor.dll` 与 `manifest.json` 也可以，`docs/` 等是说明文件，不影响加载。）
+2. 启动游戏，进入单人世界，按 **M** 打开 / 关闭编辑器窗口。
 
-**方式三：手动安装**
+## 主要功能
 
-下载对应分支/版本的发布包，解压到 `<LeviLauncher 实例>/mods/`（得到 `mods/BediEditor/BediEditor.dll` + `manifest.json`），
-启动游戏进入单人世界，按 **M** 打开 / 关闭编辑器。
-
-## LeviMC / LeviLauncher 模组页面
-
-仓库根部提供 [lip.toml](lip.toml)（lip format 4，包 ID `github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor`，两个分支内容相同），
-供 [levimc.org 资源](https://levimc.org/zh-Hans/mods/) 与 LeviLauncher 的 LeviMC 页面读取：
-
-- 每个变体都有 `side = "client"`、`platform = "win-x64"` 条目（LeviLauncher 只列出/安装含 Windows x64 客户端构建的模组）；
-- 变体：`""`（默认）与 `26_60` = 1.26.60 / LL `>=26.60.8 <26.61.0`；`26_51` = 1.26.51 / LL `26.51.*`（依赖 `LeviLamina#client`）；
-- 资产为各 Release 里的同名 zip（`type = "zip"`，`place` 到 `mods/BediEditor/`）；`[info] tags = ["utility", "management"]`，图标 `logo.png`；
-- 收录：向 [`LiteLDev/liteldev.github.io` 的 `content/mods/repos.txt`](https://github.com/LiteLDev/liteldev.github.io/blob/main/content/mods/repos.txt) 加一行
-  `damnminecraftxyzxyzxyz-ship-it/BediEditor`（本仓库已提交 PR；官方发现机器人每小时也会扫描含根 `lip.toml` 与有效版本标签的仓库）。
-  合并后资源页即可访问，LeviLauncher 的 LeviMC 页面会列出本模组。
-
-## 功能一览
-
-- **地图**：2D 俯视地表图，自动扫描玩家周围已加载区块（半径 12 区块）；地表色 = 方块顶面**贴图平均色 × 群系染色**
-  + 高度阴影（树影）；玻璃 / 屏障 / 结构空位 / 传送门等透视方块会看到下层；网格 / 坐标 / 群系着色开关；
-  **左键拖动平移、滚轮缩放**；**右键点选方块、右键双击选整区块、右键拖动框选（PS 风格：新建 / 加选 / 减选，Shift 加选、Alt 减选）、
-  Ctrl+右键多点选**；方块变化实时刷新；悬停显示坐标 / 群系 / 方块名。
-- **群系**：地图选中列读取群系；选目标群系后把选区覆盖列的整列群系改为目标群系
-  （已加载区块走 `LevelChunk::_setBiome` + 存盘；未加载区块直接改写 LevelDB 的 Data3D/Data2D 群系数据），
-  可勾选「同时修改未加载区块」。写后需退出重进（或重载区块）生效，编辑器顶部有提示。
-- **HSA（结构刷怪点）**：读取 / 扫描 / 单点新增（地图右键选点）/ Ctrl+右键多点批量 / 整区块批量 / 区块复制粘贴含 HSA；
-  只写 LevelDB 区块键 57（与 BedrockMap 格式一致），写后需退出重进生效。
-- **区块**：地图选区块 → 复制 / 粘贴（方块、方块实体、HSA）。
-- **结构**：选区（X/Z + Y 范围）导出 / 导入 `.mcstructure`（方块调色板与状态、方块实体、实体）。
-- **方块信息 / 实体 / 玩家**：NBT 树形编辑（搜索、十六进制、行内编辑、右键多选菜单、片段、SNBT 文本、`Ctrl+Z` 撤销 / `Ctrl+Y` 重做 / `Ctrl+C` 复制 / `Ctrl+X` 剪切 / `Ctrl+V` 粘贴 / `Delete` 删除；粘贴到 List 追加元素、粘贴到 Compound 按同名 key 覆盖；行内输入框宽度按字号/数值自适应，数值步进为自绘 -/+ 按钮不挤占输入框）；
-  每个 NBT 编辑界面顶部提示「建议在每次编辑前重新读取一次」。
-- **设置 / 主题美化**：「设置」页可调 **深色 / 浅色模式**（切换约 0.25s 平滑渐变）、**主题颜色**（8 个预设 + 自定义取色，切换同样渐变）、
-  **字体大小**（14–24 px，松手后重建微软雅黑字体图集）、**背景不透明度**（30%–100%）、**顶部导航栏样式**（胶囊导航 / 经典页签）、
-  **页面描述模式**（保留文字描述 / 精简为悬停提示，默认精简）、**提示框背景不透明度**（仅影响悬停提示，不影响菜单/弹窗）、
-  **群系列表高度**（80–600 px）、**界面动画总开关 + 逐项开关**（主题渐变、页面/窗口淡入、导航胶囊滑动、地图平滑缩放/跟随、
-  选框流动虚线、「已修改」闪烁、NBT 树平滑滚动）；即时生效并自动保存到 `mods/BediEditor/ui.json`。
-  顶部导航栏（胶囊导航：圆角轨道 + 主题色滑动胶囊；经典页签：原 TabBar 风格）支持**点击**或**按住鼠标左右拖动**切换页面；
-  群系列表可在「群系」页拖动列表下方分隔条调整高度（双击恢复 180 px）；NBT 树形编辑滚轮带平滑缓动；
-  全局圆角、主题色标题栏/页签/按钮/输入框/滑块/滚动条、深/浅色自适应的提示/错误/成功文字，NBT 选中行随主题色。
-- **输入法**：编辑器打开时临时关闭 IME，避免中文输入法吞键。
+- **地图**：2D 俯视地表图，已加载区块（半径 12 区块）自动扫描；地表色 = 方块顶面贴图平均色 × 群系染色 + 高度阴影；
+  玻璃/屏障等透视方块会看到下层；区块/坐标/群系着色/网格开关；**左键拖动平移、滚轮缩放**；
+  **右键点选方块、右键双击选整区块、右键拖动框选（PS 风格：新建/加选/减选，Shift 加选、Alt 减选）、Ctrl+右键多点选**；
+  方块变化实时刷新；悬停显示坐标/群系/方块名。
+- **群系**：地图选方块读取群系；选目标群系后把选区覆盖列的整列群系改为目标群系
+  （已加载区块 `_setBiome` + 存盘；未加载区块直接改写 LevelDB Data3D/Data2D）；支持「同时修改未加载区块」。
+  **写后需退出重进（或重载区块）生效**，编辑器顶部显示提示。
+- **HSA（硬编码结构刷怪区域）**：读取/扫描/单点新增（地图右键选点，默认刷新点 = 方块上方一格）/
+  地图 Ctrl+右键多点批量 / 整区块批量 / 区块复制粘贴含 HSA；只写 LevelDB 区块键 57（与 BedrockMap 格式一致），
+  **写后需退出重进（或重载区块）生效**。
+- **区块**：地图选区块 → 复制 / 粘贴（方块、方块实体、HSA）；需服务端已加载。
+- **结构**：选区（X/Z + Y 范围）导出/导入 `.mcstructure`（方块调色板 + 状态 + 方块实体 + 实体）。
+- **方块信息**：方块名/坐标/群系 + 方块实体 NBT 树形编辑（搜索、十六进制、行内编辑、多选右键菜单、片段、SNBT 文本；`Ctrl+Z` 撤销 / `Ctrl+Y` 重做 / `Ctrl+C` 复制 / `Ctrl+X` 剪切 / `Ctrl+V` 粘贴 / `Delete` 删除，工具栏也有撤销/重做；粘贴到 List 追加元素、粘贴到 Compound 按同名 key 覆盖；行内输入框宽度自适应字号与数值，数值步进按钮为自绘 -/+ 不挤占输入框）；每个 NBT 编辑界面顶部提示「建议在每次编辑前重新读取一次」。
+- **实体 / 玩家**：附近实体列表与 NBT 编辑；本地玩家 NBT 编辑 / 坐标 / 生命等。
+- **设置页**：深色 / 浅色模式、主题颜色（8 个预设 + 自定义取色）、字体大小（14–24 px，默认 18，松手后重建微软雅黑字体图集）、背景不透明度（30%–100%，作用于窗口/面板/弹窗/标题栏）、顶部导航栏样式（胶囊导航 / 经典页签，均可点击或按住拖动切换页面）、界面动画开关（主题渐变、页面切换淡入、导航胶囊滑动、窗口淡入、地图平滑缩放与跟随、选框流动虚线、「已修改」闪烁提示；关闭后全部立即切换、虚线静止）；设置即时生效并自动保存到 `mods/BediEditor/ui.json`，换世界/重启保留。
+- **输入法**：编辑器打开时自动解除 IME，避免中文输入法吞键。
 
 ## 注意
 
-- 写操作（群系、HSA、区块复制粘贴、结构、NBT 等）**仅支持单人世界**；联机只读。
-- 群系 / HSA 写入后按提示**退出重进**验证；NBT 修改建议每次编辑前先「重新读取」。
-- 仅供学习与单机使用；在服务器使用请遵守服务器规则。
+- 除地图/查看外，群系、HSA、区块复制粘贴、结构、NBT 等写操作**仅支持单人世界**（联机只读）。
+- 修改世界前请先备份存档；群系/HSA 写入后按提示**退出重进**验证。
+- 26.51 分支的离线数据格式核对与**实机验证清单**见 `docs/PORTING-26.51.md`
+  （HSA「只写 DB 键 57、游戏仍读取刷怪」在 1.26.60 上实测确认，1.26.51 建议按清单实测一次）。
+- 详细操作与机制：`docs/INSTALL.md`、`docs/DESIGN.md`；构建：`docs/BUILD.md`；
+  来源与许可：`docs/PROVENANCE.md`；编辑器内「关于」页有完整说明。
 
 ## 构建
 
 环境：Windows x64、VS 2022 Build Tools（C++）、LLVM/clang-cl、xmake ≥ 3.1.3、Git。
-在仓库根目录执行（`main` 分支 = 1.26.60；`mc-1.26.51` 分支 = 1.26.51）：
+在仓库根目录（本分支 `mc-1.26.51`）执行：
 
 ```powershell
 xmake f -a x64 -m release -p windows --target_type=client -y
 xmake
 ```
 
-产物在 `dist/mods/BediEditor/`。详见 [`docs/BUILD.md`](docs/BUILD.md)（两个分支各一份）。
-各版本依赖与本地 `xmake-repo` 说明见该文档。
+产物在 `dist/mods/BediEditor/`。详见 `docs/BUILD.md`。
 
-## 文档
+## 许可
 
-- [`docs/INSTALL.md`](docs/INSTALL.md) — 安装与功能/操作详解
-- [`docs/DESIGN.md`](docs/DESIGN.md) — 实现、线程模型、数据格式
-- [`docs/BUILD.md`](docs/BUILD.md) — 构建指南
-- [`docs/PROVENANCE.md`](docs/PROVENANCE.md) — 来源与许可（含参考项目与依赖许可）
-- [`mc-1.26.51` 分支 `docs/PORTING-26.51.md`](https://github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/blob/mc-1.26.51/docs/PORTING-26.51.md) — 1.26.51 兼容说明
-- [`lip.toml`](lip.toml) — lip 包文件（LeviMC 资源页 / LeviLauncher / lip 安装；变体 `""` / `26_60` / `26_51`）
-- [`CHANGELOG.md`](CHANGELOG.md) — 更新记录
-
-## 许可与致谢
-
-本项目以 **MIT** 许可开源（见 [`LICENSE`](LICENSE)）。
-
-- 思路/格式参考（未复制代码）：BedrockMap（AGPL-3.0）、bedrock-level（AGPL-3.0）；
-  CoralMap（CC0-1.0）的 DX11 Present + ImGui 接入验证；Lamium（LGPL-3.0-only）的客户端 SDK 打包与贴图取色做法。
-- 依赖：LeviLamina / LeviBuildScript（LGPL-3.0）、imgui（MIT）、nlohmann_json（MIT）、stb（MIT/Public Domain）、
-  LiteLDev/xmake-repo 的包配方（各包遵循其自身许可）等。
-- 详见 [`docs/PROVENANCE.md`](docs/PROVENANCE.md) 与编辑器内「关于」页。
+MIT（见 `LICENSE`）。参考与致谢见 `docs/PROVENANCE.md` 与编辑器「关于」页。

@@ -11,11 +11,16 @@ package("levilamina-client-sdk")
     -- 头文件来源：同 tag 的源码 zip
     add_urls("https://gh-proxy.com/https://github.com/LiteLDev/LeviLamina/archive/refs/tags/v$(version).zip")
     add_versions("26.60.4", "c2e1207b604b9a38edcbf72d52be75601e450dc34950c0863c7171a63594cad9")
+    -- 1.26.51 / LeviLamina 26.51.9（BediEditor 26.51 分支）
+    add_versions("26.51.9", "fc1b9a30af88ac4e64ed4b04384fb1f2fd4969930bbc148cfa90fcb064bf25b1")
 
     -- 运行时来源：官方 client release zip（含 LeviLamina.dll）
     add_resources("26.60.4", "runtime",
         "https://gh-proxy.com/https://github.com/LiteLDev/LeviLamina/releases/download/v26.60.4/levilamina-v26.60.4-client-release-windows-x64.zip",
         "271594031c223d2de8f8f2137ba01320bafa6ba04128f0b9f4af0fb3763b4596")
+    add_resources("26.51.9", "runtime",
+        "https://gh-proxy.com/https://github.com/LiteLDev/LeviLamina/releases/download/v26.51.9/levilamina-v26.51.9-client-release-windows-x64.zip",
+        "0239fcc46becc26e9170c8a88b080d44c50018b0f52f24140355f61d1349ca26")
 
     add_defines("LL_PLAT_C", "ENTT_PACKED_PAGE=128", "ENTT_SPARSE_PAGE=4096", "ENTT_NO_MIXIN")
     add_links("LeviLamina")
@@ -24,6 +29,14 @@ package("levilamina-client-sdk")
         "rapidjson 2025.02.05", "type_safe v0.2.4", "pcg_cpp v1.0.0", "pfr 2.1.1",
         "symbolprovider v1.3.0", "parallel-hashmap v2.0.0", "concurrentqueue v1.0.4",
         "stb 2025.03.14", "bedrockdata v26.60.5-client.11")
+
+    on_load(function(package)
+        -- 依赖随版本变化：26.51.9 用 bedrockdata v26.51.1-client.12（客户端 1.26.51）
+        if package:version_str() == "26.51.9" then
+            package:add("deps", "bedrockdata v26.51.1-client.12")
+            package:add("defines", "BEDI_VERSION_26_51")
+        end
+    end)
 
     on_fetch(function(package, opt)
         if opt.system then
