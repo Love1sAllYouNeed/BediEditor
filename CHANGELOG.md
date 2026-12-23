@@ -2,6 +2,10 @@
 
 ## v1.4.0 — 2026-12-23
 
+- **仓库改为根目录布局 + git 分支（按 LeviMC 维护者建议）**：
+  - `main` 分支根目录 = 1.26.60 工程（`src/`、`xmake.lua`、`manifest.json`、`xmake-repo/`、`docs/` 等直接位于仓库根）；**`mc-1.26.51` 分支** = 1.26.51 工程；
+  - 移除原来的 `BediEditor/`、`26.51/` 嵌套子目录（LeviMC 官网无法索引嵌套目录）；两个分支共用同一版本标签（如 `v1.4.0`，两个 zip 在同一个 Release）；
+  - `lip.toml`、`logo.png`、`CHANGELOG.md`、`LICENSE`、`.gitignore` 等仓库级文件同时放在两个分支根部；README / INSTALL / DESIGN / BUILD / PORTING 同步为分支说明。
 - **发布为 lip 包（LeviMC 资源页 / LeviLauncher 模组页面）**：
   - 仓库根新增 [`lip.toml`](lip.toml)（lip format 4，包 ID `github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor`），
     每个变体都提供 `side = "client"`、`platform = "win-x64"` 条目（客户端模组，无服务端构建）：
