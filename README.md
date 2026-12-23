@@ -1,4 +1,6 @@
-﻿# BediEditor
+<p align="center"><img src="logo.png" width="128" alt="BediEditor logo"></p>
+
+# BediEditor
 
 Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 模组 + ImGui 界面）。
 
@@ -9,18 +11,49 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 > 本项目是非官方社区模组，与 Mojang / Microsoft / LiteLDev 无关。修改世界数据前请先备份存档。
 >
 > 仓库：<https://github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor> ・发布包与更新记录见 [Releases](https://github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/releases) 与 [CHANGELOG.md](CHANGELOG.md)。
+>
+> 资源页 / LeviLauncher：<https://levimc.org/zh-Hans/mods/github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/> ・以 [lip.toml](lip.toml) 发布（LeviMC 目录收录中，见[下方](#levimc--levilauncher-模组页面)）。
+
+## 安装
+
+**方式一：LeviLauncher → 资源中心 → LeviMC（推荐，自动更新）**
+
+在 LeviLauncher 的「资源中心」卡片打开 **LeviMC**，搜索 `BediEditor`（或直接打开上面的资源页），点安装并选择实例。
+默认安装 1.26.60 构建；**1.26.51 实例请在模组页面把变体切换到 `26_51`**（或使用 `levimc://install/github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor?variant=26_51&side=client`）。
+
+**方式二：lip 包管理器**
+
+```powershell
+lip install github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor            # 默认变体：1.26.60 / LL 26.60.x
+lip install github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor#26_51      # 变体 26_51：1.26.51 / LL 26.51.9
+```
+
+**方式三：手动安装**
+
+下载对应版本的发布包，解压到 `<LeviLauncher 实例>/mods/`（得到 `mods/BediEditor/BediEditor.dll` + `manifest.json`），
+启动游戏进入单人世界，按 **M** 打开 / 关闭编辑器。
+
+## LeviMC / LeviLauncher 模组页面
+
+仓库根部提供 [lip.toml](lip.toml)（lip format 4，包 ID `github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor`），
+供 [levimc.org 资源](https://levimc.org/zh-Hans/mods/) 与 LeviLauncher 的 LeviMC 页面读取：
+
+- 每个变体都有 `side = "client"`、`platform = "win-x64"` 条目（LeviLauncher 只列出/安装含 Windows x64 客户端构建的模组）；
+- 变体：`""`（默认）与 `26_60` = 1.26.60 / LL `>=26.60.8 <26.61.0`；`26_51` = 1.26.51 / LL `26.51.*`（依赖 `LeviLamina#client`）；
+- 资产为各 Release 里的同名 zip（`type = "zip"`，`place` 到 `mods/BediEditor/`）；`[info] tags = ["utility", "management"]`，图标 `logo.png`；
+- 收录：向 [`LiteLDev/liteldev.github.io` 的 `content/mods/repos.txt`](https://github.com/LiteLDev/liteldev.github.io/blob/main/content/mods/repos.txt) 加一行
+  `damnminecraftxyzxyzxyz-ship-it/BediEditor`（本仓库已提交 PR；官方发现机器人每小时也会扫描含根 `lip.toml` 与有效版本标签的仓库）。
+  合并后资源页即可访问，LeviLauncher 的 LeviMC 页面会列出本模组。
 
 ## 版本与目录
 
-仓库同时包含两个 Minecraft 版本的工程（功能一致，源码只差 2 个文件：客户端钩子入口与 `BlockType::mMaterial` 兼容）：
+仓库同时包含两个 Minecraft 版本的工程（功能一致，源码只差 2 个文件：客户端钩子入口与 `BlockType::mMaterial` 兼容）；lip 包的两个变体分别对应这两个构建：
 
-| 目录 | Minecraft | LeviLamina Client | 发布包（Releases） |
-|---|---|---|---|
-| [`BediEditor/`](BediEditor/) | 1.26.60.x | 26.60.x | `BediEditor-v1.3.1-mc1.26.60-ll26.60.x.zip` |
-| [`26.51/`](26.51/) | 1.26.51.x | 26.51.9 | `BediEditor-v1.3.1-mc1.26.51-ll26.51.9.zip` |
+| 目录 | lip 变体 | Minecraft | LeviLamina Client | 发布包（Releases） |
+|---|---|---|---|---|
+| [`BediEditor/`](BediEditor/) | `""`（默认）、`26_60` | 1.26.60.x | 26.60.x（≥26.60.8） | `BediEditor-v1.4.0-mc1.26.60-ll26.60.x.zip` |
+| [`26.51/`](26.51/) | `26_51` | 1.26.51.x | 26.51.9 | `BediEditor-v1.4.0-mc1.26.51-ll26.51.9.zip` |
 
-- 安装：下载对应版本的发布包，解压到 `<LeviLauncher 实例>/mods/`（得到 `mods/BediEditor/BediEditor.dll` + `manifest.json`），
-  启动游戏进入单人世界，按 **M** 打开 / 关闭编辑器。
 - 26.51 兼容细节、离线数据格式核对与实机验证清单见 [`26.51/docs/PORTING-26.51.md`](26.51/docs/PORTING-26.51.md)。
 
 ## 功能一览
@@ -74,6 +107,7 @@ xmake
 - [`BediEditor/docs/BUILD.md`](BediEditor/docs/BUILD.md) — 构建指南
 - [`BediEditor/docs/PROVENANCE.md`](BediEditor/docs/PROVENANCE.md) — 来源与许可（含参考项目与依赖许可）
 - [`26.51/docs/PORTING-26.51.md`](26.51/docs/PORTING-26.51.md) — 1.26.51 兼容说明
+- [`lip.toml`](lip.toml) — lip 包文件（LeviMC 资源页 / LeviLauncher / lip 安装；变体 `""` / `26_60` / `26_51`）
 - [`CHANGELOG.md`](CHANGELOG.md) — 更新记录
 
 ## 许可与致谢

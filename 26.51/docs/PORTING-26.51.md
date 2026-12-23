@@ -46,7 +46,7 @@ xmake -r
 ### 3. 其他（非源码）
 
 - `manifest.json` 模板去掉了 `clientSide` 字段（26.51 的模组清单是 `{name, entry, version, type:"native", platform:"client"}`，与实例里 Lamium 0.4.0 / LeviOptimize 一致）。
-- `lip.toml`：依赖 `github.com/LiteLDev/LeviLamina >=26.51.0 <26.52.0`。
+- 仓库根 `lip.toml` 的 `26_51` 变体：依赖 `github.com/LiteLDev/LeviLamina#client = "26.51.*"`（26.51 的 LL 发布仍是 tooth.json 包，客户端构建在 `client` 变体；资源包为 Release 的 `BediEditor-v1.4.0-mc1.26.51-ll26.51.9.zip`，安装到 `mods/BediEditor/`）。
 - `xmake.lua`：`add_requires("levilamina-client-sdk 26.51.9")`，并新增 `stb 2025.03.14`。
 - 本目录 `xmake-repo/`：`levilamina-client-sdk` 配方新增 26.51.9 版本（源码/运行时 URL + sha256 + `bedrockdata v26.51.1-client.12`）；`bedrockdata/versions.txt` 新增 `v26.51.1-client.12`。
 

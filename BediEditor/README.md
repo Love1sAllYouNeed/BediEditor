@@ -1,14 +1,22 @@
-﻿# BediEditor 1.3.1
+﻿# BediEditor 1.4.0
 
 Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 模组，ImGui 界面）。
 功能对齐 BedrockMap：地图、群系编辑、HSA（结构刷怪点）、区块复制粘贴、结构导出/导入、
 方块实体 / 实体 / 玩家 NBT 编辑；界面设置（深/浅色、主题色、字号、不透明度、动画、导航栏、页面描述、提示框、布局）。
 
 - **兼容版本**：Minecraft **1.26.60.x** + LeviLamina Client **26.60.x**
-  （1.26.51 兼容分支见 `../26.51`，对应发布包 `BediEditor-v1.3.1-mc1.26.51-ll26.51.9.zip`）
-- 本版 DLL SHA-256：`B65DCBBFB32E5D116D658DCA08CDD4C5635BF82CD29A4B690114B1E848AA0D2B`
+  （1.26.51 兼容分支见 `../26.51`，对应发布包 `BediEditor-v1.4.0-mc1.26.51-ll26.51.9.zip`）
+- 本版 DLL SHA-256：`C6BEAAA996246D894E7365F6A2BCBE18A25730240D1C556659BFA3EEF0697029`
 
 ## 安装
+
+### LeviLauncher / LeviMC 或 lip（推荐）
+
+- **LeviLauncher**：资源中心 → **LeviMC** → 搜索 `BediEditor` → 选择实例安装。默认变体为 1.26.60 构建；**1.26.51 实例请在模组页面把变体切到 `26_51`**。
+- **lip**：`lip install github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor`（默认 1.26.60）或 `lip install github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor#26_51`（1.26.51）。
+- 资源页：<https://levimc.org/zh-Hans/mods/github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/>（包文件为仓库根 `lip.toml`，两个变体分别对应 1.26.60 与 1.26.51 构建）。
+
+### 手动安装
 
 1. 把发布包里的 `BediEditor/` 文件夹解压到 LeviLauncher 实例的 `mods/` 目录（最终为 `mods/BediEditor/BediEditor.dll` + `manifest.json`）。
    （只复制 `BediEditor.dll` 与 `manifest.json` 也可以，`docs/` 等是说明文件，不影响加载。）

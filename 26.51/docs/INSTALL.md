@@ -2,9 +2,19 @@
 
 > 本目录是 **1.26.51 兼容分支**（`../BediEditor` 为 1.26.60 主线）；版本差异、依赖与验证清单见 `docs/PORTING-26.51.md`。
 
-## 安装（开发版手动安装）
+## 安装（LeviLauncher / LeviMC / lip，推荐）
 
-1. 构建完成后（见 docs/BUILD.md），把 `dist/mods/BediEditor/` 整个目录复制到
+- **LeviLauncher（LeviMC 模组页面）**：资源中心 → **LeviMC** → 搜索 `BediEditor` → 选择实例安装。
+  默认变体是 1.26.60 构建；**1.26.51 实例请在模组页面把变体切到 `26_51`**。
+  也可用深链：`levimc://install/github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor?side=client`（1.26.51 加 `&variant=26_51`）。
+- **lip 包管理器**：`lip install github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor`（默认变体 = 1.26.60 / LL 26.60.x）；
+  1.26.51：`lip install github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor#26_51`。
+- **资源页**：<https://levimc.org/zh-Hans/mods/github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/>（收录状态见仓库 README；包文件为仓库根 `lip.toml`）。
+- 两种 lip 变体：`""`（默认）与 `26_60` = 1.26.60 / LL `>=26.60.8 <26.61.0`；`26_51` = 1.26.51 / LL `26.51.*`（依赖 `LeviLamina#client`）。
+  安装资产分别是 Release 里的 `BediEditor-v1.4.0-mc1.26.60-ll26.60.x.zip` / `BediEditor-v1.4.0-mc1.26.51-ll26.51.9.zip`，安装到 `mods/BediEditor/`。
+## 安装（发布包 / 开发版手动安装）
+
+1. 下载 Releases 里对应版本的 zip 解压（得到 `BediEditor/` 文件夹），或构建完成后（见 docs/BUILD.md）把 `dist/mods/BediEditor/` 整个目录复制到
    LeviLauncher 实例的 `mods/` 下：
 
    ```
@@ -139,12 +149,12 @@
 - 尚未在真实游戏内验证（构建通过 + 静态审查完成）。首次进游戏如有异常请回报：
   现象 + 是否单人/联机 + 崩溃日志（若有）。
 
-## 当前构建（v1.3.1 正式版，1.26.51 分支）
+## 当前构建（v1.4.0 正式版，1.26.51 分支）
 
-- 发布包：GitHub **Releases** 页的 `BediEditor-v1.3.1-mc1.26.51-ll26.51.9.zip`（解压到 `<instance>/mods/` 即可）
+- 发布包：GitHub **Releases** 页的 `BediEditor-v1.4.0-mc1.26.51-ll26.51.9.zip`（解压到 `<instance>/mods/` 即可）
 - release: `dist/mods/BediEditor/BediEditor.dll`（26.51 分支）
-  SHA-256 `E232A9BA5FF8887FBCA629D8FB56E889A275E8B3335B453D34D8553AA57C93A0`
-- 26.60 主线发布包：Releases 页 `BediEditor-v1.3.1-mc1.26.60-ll26.60.x.zip`（源码在 `../BediEditor`）
+  SHA-256 `A658CB2662C75E6842B184C36803905B3B1A7B27BB1AA72EBB054957B1D8E942`
+- 26.60 主线发布包：Releases 页 `BediEditor-v1.4.0-mc1.26.60-ll26.60.x.zip`（源码在 `../BediEditor`）
 
 ## 界面说明（1.3.0）
 

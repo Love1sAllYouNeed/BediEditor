@@ -82,8 +82,14 @@ vendor/imgui          vendored ImGui（xmake 包或源码树）
 - 本地 SDK 包 `packages/levilamina-client-sdk.lua`：下载 LeviLamina Client 官方 release zip，
   用 dumpbin/lib 生成 LeviLamina 导入库，解出 ll/api 与 mc 头文件，依赖 bedrockdata client 包
   （做法参照 Lamium 的打包工程，实现为自写配方）。
-- `manifest.json` + `lip.toml`：side="client"，platform="win-x64"，
-  依赖 `"github.com/LiteLDev/LeviLamina" = ">=26.60.8 <26.61.0"`。
+- 仓库根 `lip.toml`（lip format 4，包 ID `github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor`）：
+  每个变体都有 `side="client"`、`platform="win-x64"` 条目（客户端模组，无服务端构建）。
+  默认变体 `""`（= `26_60`）依赖 `"github.com/LiteLDev/LeviLamina" = ">=26.60.8 <26.61.0"`；
+  变体 `26_51` 依赖 `"github.com/LiteLDev/LeviLamina#client" = "26.51.*"`。
+  资产为各 Release 的 zip（`type="zip"`，`place = [{ src = "BediEditor/", dest = "mods/BediEditor/" }]`）；
+  LeviMC 资源页据此收录并供 LeviLauncher 安装（收录条目加在 `LiteLDev/liteldev.github.io` 的 `content/mods/repos.txt`）。
+  子目录不再单独放 `lip.toml`（lip 只读仓库根的包文件）。
+- `manifest.json`：由 xmake 的 `modpacker` 按 `xmake.lua` 的 `modVersion` 生成（`type="native"`, `platform="client"`）。
 - 开发期手动安装：`mods/BediEditor/{BediEditor.dll,manifest.json}`。
 
 ## 5. 里程碑

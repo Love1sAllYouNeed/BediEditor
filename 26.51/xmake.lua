@@ -28,7 +28,7 @@ end
 
 target("BediEditor")
     add_rules("@levibuildscript/linkrule")
-    add_rules("@levibuildscript/modpacker", {modVersion = "1.3.1"})
+    add_rules("@levibuildscript/modpacker", {modVersion = "1.4.0"})
 
     add_packages("levilamina-client-sdk", "imgui", "nlohmann_json", "stb")
 
@@ -76,7 +76,7 @@ target("BediEditor")
             local manifest = io.readfile(path.join(os.projectdir(), "manifest.json"))
             manifest = manifest:gsub("%${modName}", "BediEditor")
                                :gsub("%${modFile}", "BediEditor.dll")
-                               :gsub("%${modVersion}", "1.3.1")
+                               :gsub("%${modVersion}", "1.4.0")
             io.writefile(path.join(outdir, "manifest.json"), manifest)
         end
         print("packaged -> " .. outdir)

@@ -70,7 +70,7 @@ void EditorWindow::draw() {
     }
 
     if (ImGui::BeginMenuBar()) {
-        ImGui::TextUnformatted("BediEditor 1.3.1");
+        ImGui::TextUnformatted("BediEditor 1.4.0");
         ImGui::EndMenuBar();
     }
 
@@ -457,7 +457,7 @@ void EditorWindow::drawInspectorTab() {
 }
 
 void EditorWindow::drawAboutTab() {
-    ImGui::TextUnformatted("BediEditor 1.3.1");
+    ImGui::TextUnformatted("BediEditor 1.4.0");
     ImGui::TextUnformatted("游戏内世界编辑器（LeviLamina Client），功能对齐 BedrockMap。");
     ImGui::Separator();
 
@@ -621,7 +621,7 @@ void EditorWindow::drawAboutTab() {
         ImGui::TextWrapped(
             "参考：bedrock-dev/BedrockMap（功能与格式）、bedrock-level（LevelDB / HSA / mcstructure 格式）、"
             "CoralFans-Dev/CoralMap（DX11 / ImGui 接入，CC0）、LeviLamina（加载器）。"
-            "BediEditor 1.3.1，MIT 许可。"
+            "BediEditor 1.4.0，MIT 许可。"
         );
     }
 }

@@ -1,5 +1,25 @@
 # 更新记录
 
+## v1.4.0 — 2026-12-23
+
+- **发布为 lip 包（LeviMC 资源页 / LeviLauncher 模组页面）**：
+  - 仓库根新增 [`lip.toml`](lip.toml)（lip format 4，包 ID `github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor`），
+    每个变体都提供 `side = "client"`、`platform = "win-x64"` 条目（客户端模组，无服务端构建）：
+    - 默认变体 `""` 与 `26_60`：1.26.60.x / LeviLamina `>=26.60.8 <26.61.0`；
+    - 变体 `26_51`：1.26.51.x / LeviLamina `26.51.*`（依赖 `LeviLamina#client`，26.51 的 LL 发布仍是 tooth.json 包）；
+    - 资产使用各 Release 的同名 zip（`type = "zip"`，`place = [{ src = "BediEditor/", dest = "mods/BediEditor/" }]`）；
+  - `[info]`：英文名称/简介、`tags = ["utility", "management"]`、图标 [`logo.png`](logo.png)（新增 512×512 图标）；
+  - 移除子目录里旧格式的 `lip.toml`（lip 只读仓库根包文件）；`manifest.json` 仍由 xmake 的 modpacker 生成；
+  - 已向 [`LiteLDev/liteldev.github.io`](https://github.com/LiteLDev/liteldev.github.io) 的 `content/mods/repos.txt` 提交收录 PR；
+    合并后资源页 `https://levimc.org/zh-Hans/mods/github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/` 可见，
+    LeviLauncher 的 LeviMC 页面也会列出（默认变体 26.60；1.26.51 实例切到变体 `26_51`）。
+- 安装方式更新：LeviLauncher → 资源中心 → LeviMC（或 `levimc://install/...`）/ `lip install`（`#26_51` 选 1.26.51 变体）/ 手动 zip；
+  README、INSTALL、DESIGN、PORTING 与关于页说明同步。
+- 游戏内功能与 v1.3.1 相同（本版为适配 LeviMC / LeviLauncher 的打包与元数据更新，并重新构建）。
+- 发布包：
+  - `BediEditor-v1.4.0-mc1.26.60-ll26.60.x.zip`（Minecraft 1.26.60.x / LL 26.60.x）
+  - `BediEditor-v1.4.0-mc1.26.51-ll26.51.9.zip`（Minecraft 1.26.51.x / LL 26.51.9）
+
 ## v1.3.1 — 2026-12-22
 
 - **修复 NBT 树行内输入框宽度不够 / 数值被裁切**（如 Float 的 `20.000` 显示成 `20.0`）：
