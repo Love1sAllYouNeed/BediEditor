@@ -10,7 +10,9 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 
 > 本项目是非官方社区模组，与 Mojang / Microsoft / LiteLDev 无关。修改世界数据前请先备份存档。
 >
-> 仓库：<https://github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor> ・发布包与更新记录见 [Releases](https://github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/releases) 与 [CHANGELOG.md](CHANGELOG.md)。
+> 仓库账号已由 `damnminecraftxyzxyzxyz-ship-it` 改名为 `Love1sAllYouNeed`（GitHub 旧链接自动重定向）；**lip 包 ID 与资源页地址沿用旧用户名** `github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor` 以保持标识/已安装记录稳定，仓库链接均已更新为新地址。
+>
+> 仓库：<https://github.com/Love1sAllYouNeed/BediEditor> ・发布包与更新记录见 [Releases](https://github.com/Love1sAllYouNeed/BediEditor/releases) 与 [CHANGELOG.md](CHANGELOG.md)。
 >
 > 资源页 / LeviLauncher：<https://levimc.org/zh-Hans/mods/github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/> ・以 [lip.toml](lip.toml) 发布（LeviMC 目录收录中，见[下方](#levimc--levilauncher-模组页面)）。
 
@@ -21,10 +23,10 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 | 分支 | lip 变体 | Minecraft | LeviLamina Client | 发布包（Releases） |
 |---|---|---|---|---|
 | `main`（本分支） | `""`（默认）、`26_60` | 1.26.60.x | 26.60.x（≥26.60.8） | `BediEditor-v1.4.0-mc1.26.60-ll26.60.x.zip` |
-| [`mc-1.26.51`](https://github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/tree/mc-1.26.51) | `26_51` | 1.26.51.x | 26.51.9 | `BediEditor-v1.4.0-mc1.26.51-ll26.51.9.zip` |
+| [`mc-1.26.51`](https://github.com/Love1sAllYouNeed/BediEditor/tree/mc-1.26.51) | `26_51` | 1.26.51.x | 26.51.9 | `BediEditor-v1.4.0-mc1.26.51-ll26.51.9.zip` |
 
 - 两个分支的源码只差 2 个文件（客户端钩子入口、`BlockType::mMaterial` 兼容）；工程、构建命令与文档结构完全相同。
-- 两个构建共用同一个版本标签（如 `v1.4.0`，两个 zip 在同一个 Release 中）；26.51 的差异说明、离线数据核对与实机验证清单见 [`mc-1.26.51` 分支的 `docs/PORTING-26.51.md`](https://github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/blob/mc-1.26.51/docs/PORTING-26.51.md)。
+- 两个构建共用同一个版本标签（如 `v1.4.0`，两个 zip 在同一个 Release 中）；26.51 的差异说明、离线数据核对与实机验证清单见 [`mc-1.26.51` 分支的 `docs/PORTING-26.51.md`](https://github.com/Love1sAllYouNeed/BediEditor/blob/mc-1.26.51/docs/PORTING-26.51.md)。
 
 ## 安装
 
@@ -47,14 +49,14 @@ lip install github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor#26_51      # �
 
 ## LeviMC / LeviLauncher 模组页面
 
-仓库根部提供 [lip.toml](lip.toml)（lip format 4，包 ID `github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor`，两个分支内容相同），
+仓库根部提供 [lip.toml](lip.toml)（lip format 4，包 ID `github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor`——账号改名后沿用旧用户名，GitHub 重定向到 `Love1sAllYouNeed/BediEditor`；两个分支内容相同），
 供 [levimc.org 资源](https://levimc.org/zh-Hans/mods/) 与 LeviLauncher 的 LeviMC 页面读取：
 
 - 每个变体都有 `side = "client"`、`platform = "win-x64"` 条目（LeviLauncher 只列出/安装含 Windows x64 客户端构建的模组）；
 - 变体：`""`（默认）与 `26_60` = 1.26.60 / LL `>=26.60.8 <26.61.0`；`26_51` = 1.26.51 / LL `26.51.*`（依赖 `LeviLamina#client`）；
 - 资产为各 Release 里的同名 zip（`type = "zip"`，`place` 到 `mods/BediEditor/`）；`[info] tags = ["utility", "management"]`，图标 `logo.png`；
 - 收录：向 [`LiteLDev/liteldev.github.io` 的 `content/mods/repos.txt`](https://github.com/LiteLDev/liteldev.github.io/blob/main/content/mods/repos.txt) 加一行
-  `damnminecraftxyzxyzxyz-ship-it/BediEditor`（本仓库已提交 PR；官方发现机器人每小时也会扫描含根 `lip.toml` 与有效版本标签的仓库）。
+  `Love1sAllYouNeed/BediEditor`（原 `damnminecraftxyzxyzxyz-ship-it/BediEditor`；本仓库已提交 PR，官方发现机器人每小时也会扫描含根 `lip.toml` 与有效版本标签的仓库）。
   合并后资源页即可访问，LeviLauncher 的 LeviMC 页面会列出本模组。
 
 ## 功能一览
@@ -62,7 +64,8 @@ lip install github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor#26_51      # �
 - **地图**：2D 俯视地表图，自动扫描玩家周围已加载区块（半径 12 区块）；地表色 = 方块顶面**贴图平均色 × 群系染色**
   + 高度阴影（树影）；玻璃 / 屏障 / 结构空位 / 传送门等透视方块会看到下层；网格 / 坐标 / 群系着色开关；
   **左键拖动平移、滚轮缩放**；**右键点选方块、右键双击选整区块、右键拖动框选（PS 风格：新建 / 加选 / 减选，Shift 加选、Alt 减选）、
-  Ctrl+右键多点选**；方块变化实时刷新；悬停显示坐标 / 群系 / 方块名。
+  Ctrl+右键拖动加选框（+Alt 减选框）、Ctrl+右键单击多点选**；选区由矩形加 / 减按顺序合成，可拼出任意直角多边形 / 带洞区域，
+  选中区域高亮并沿真实轮廓画流动虚线，减选实时挖掉区域；方块变化实时刷新；悬停显示坐标 / 群系 / 方块名。
 - **群系**：地图选中列读取群系；选目标群系后把选区覆盖列的整列群系改为目标群系
   （已加载区块走 `LevelChunk::_setBiome` + 存盘；未加载区块直接改写 LevelDB 的 Data3D/Data2D 群系数据），
   可勾选「同时修改未加载区块」。写后需退出重进（或重载区块）生效，编辑器顶部有提示。
@@ -107,7 +110,7 @@ xmake
 - [`docs/DESIGN.md`](docs/DESIGN.md) — 实现、线程模型、数据格式
 - [`docs/BUILD.md`](docs/BUILD.md) — 构建指南
 - [`docs/PROVENANCE.md`](docs/PROVENANCE.md) — 来源与许可（含参考项目与依赖许可）
-- [`mc-1.26.51` 分支 `docs/PORTING-26.51.md`](https://github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/blob/mc-1.26.51/docs/PORTING-26.51.md) — 1.26.51 兼容说明
+- [`mc-1.26.51` 分支 `docs/PORTING-26.51.md`](https://github.com/Love1sAllYouNeed/BediEditor/blob/mc-1.26.51/docs/PORTING-26.51.md) — 1.26.51 兼容说明
 - [`lip.toml`](lip.toml) — lip 包文件（LeviMC 资源页 / LeviLauncher / lip 安装；变体 `""` / `26_60` / `26_51`）
 - [`CHANGELOG.md`](CHANGELOG.md) — 更新记录
 

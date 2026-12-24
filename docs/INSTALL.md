@@ -7,7 +7,7 @@
   也可用深链：`levimc://install/github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor?side=client`（1.26.51 加 `&variant=26_51`）。
 - **lip 包管理器**：`lip install github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor`（默认变体 = 1.26.60 / LL 26.60.x）；
   1.26.51：`lip install github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor#26_51`。
-- **资源页**：<https://levimc.org/zh-Hans/mods/github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/>（收录状态见仓库 README；包文件为仓库根 `lip.toml`）。
+- **资源页**：<https://levimc.org/zh-Hans/mods/github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/>（收录状态见仓库 README；包文件为仓库根 `lip.toml`）。账号改名后包 ID/资源页沿用旧用户名，仓库现址为 <https://github.com/Love1sAllYouNeed/BediEditor>。
 - 两种 lip 变体：`""`（默认）与 `26_60` = 1.26.60 / LL `>=26.60.8 <26.61.0`；`26_51` = 1.26.51 / LL `26.51.*`（依赖 `LeviLamina#client`）。
   安装资产分别是 Release 里的 `BediEditor-v1.4.0-mc1.26.60-ll26.60.x.zip` / `BediEditor-v1.4.0-mc1.26.51-ll26.51.9.zip`，安装到 `mods/BediEditor/`。
 ## 安装（发布包 / 开发版手动安装）
@@ -114,9 +114,12 @@
   - **鼠标操作（统一逻辑）**：**左键拖动 = 平移地图**；滚轮 = 以鼠标为中心缩放；**右键 = 选取及衍生操作**：
     右键点方块 = 选中（黄框）；**右键双击 = 快速选中整个区块**（16×16）；**右键拖动 = 框选**（按当前选区模式：
     新建替换 / 加选 / 减选；拖动时按住 **Shift** 临时加选、**Alt** 临时减选，优先级高于模式按钮）；
-    **Ctrl+右键 = 多点选择**（橙色标记，用于批量加 HSA 刷怪点）。
-    拖拽中蓝色 = 新建/加选、红色 = 减选；松开后只显示最终选区框（PS 风格黑白流动虚线，加粗，4px 黑底 + 2px 白虚线）；
-    多个加/减矩形按顺序叠加（后减的挖掉先加的）；结构 / 区块 / HSA 用选区外包框，群系用精确的加 / 减选区；
+    **Ctrl+右键单击 = 多点选择**（橙色标记，用于批量加 HSA 刷怪点）；**Ctrl+右键拖动 = 加选框**（独立于当前模式；
+    同时按住 Alt = 减选框）。
+    **选区（PS 风格）**：由若干矩形加 / 减操作按顺序合成——可拼出任意直角多边形、带洞形状（后减的挖掉先加的）；
+    选中区域以蓝色高亮填充，并沿**真实轮廓（外轮廓 + 洞）**画 PS 风格黑白流动虚线（4px 黑底 + 2px 白虚线）；
+    拖动中实时显示合成结果：蓝色预览 = 新建 / 加选，红色预览 = 减选；减选会真实挖掉已选区域（不再只显示外包框）。
+    结构 / 区块 / HSA 用选区的**紧包围框**（实际选中区域的外包框）；群系用精确的加 / 减选区；
   - 鼠标悬停：高亮方块并在左下角显示 `(x, y, z) · 群系: 名称(id) · 方块: 名称`；玩家标记带外圈；
   - 地图扫描降载：兜底重扫周期 1200 帧、每帧扫描预算 3（方块变化仍由监听即时标脏）；
   - **「退出重进后生效」提示**：HSA 保存 / 新增 / 批量添加、群系修改成功后，编辑器窗口顶部（页签上方）显示

@@ -1,6 +1,10 @@
 # 更新记录
 
-## v1.4.0 — 2026-12-23
+## v1.4.0 — 2026-12-23（2026-12-24 修订，版本号不变）
+
+- **2026-12-24 发布包修复**：7 个版本（1.0.1–1.4.0）的 14 个 zip 重新打包——内部条目路径由 `BediEditor\...` 改为标准 `BediEditor/...`（文件内容与 DLL 字节完全不变），修复 lip / LeviLauncher 报 `entry 'BediEditor\BediEditor.dll' contains '\'` 无法安装的问题；已替换到各 Release 的原文件名资产下（v1.4.0 zip：`e52c4b0d…` / `7cf44780…`）。
+- **GitHub 账号改名**：`damnminecraftxyzxyzxyz-ship-it` → `Love1sAllYouNeed`（旧链接由 GitHub 重定向）。`content/mods/repos.txt` 行更新为新用户名（PR #180；旧名行会被官网构建跳过，因为 raw 读取不跟随改名）；lip 包 ID 与资源页地址沿用旧用户名 `github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor`，已安装记录与链接不变；README 仓库链接更新。
+
 
 - **仓库改为根目录布局 + git 分支（按 LeviMC 维护者建议）**：
   - `main` 分支根目录 = 1.26.60 工程（`src/`、`xmake.lua`、`manifest.json`、`xmake-repo/`、`docs/` 等直接位于仓库根）；**`mc-1.26.51` 分支** = 1.26.51 工程；
