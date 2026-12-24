@@ -16,8 +16,10 @@
 namespace bedieditor {
 
 // 2D 俯视地图画布：区块地表色缓存（贴图平均色×群系染色/群系色/高度/方块名/群系 id）+ ImDrawList 渲染
-// + 左键拖动平移、右键选取（点选/双击选整区块/框选，PS 风格新建/加选/减选）+ 滚轮缩放
-// + 多点选（Ctrl+右键）+ 悬停信息
+// + 左键拖动平移、右键选取（点选/双击选整区块/PS 风格矩形选框：新建/加选/减选，可叠成任意直角多边形区域）
+// + Ctrl+右键单击多点选 / Ctrl+右键拖动加选框 / Ctrl+Alt+右键拖动减选框
+// + Ctrl+Shift 或 Ctrl+Alt + 右键按住选区拖动 = 整体平移选区（不改变形状；悬停/拖动时选区边框加粗发光并有动画）
+// + 滚轮缩放 + 悬停信息；设置项「地图左右键互换」开启时平移与选取按键互换（仅地图内）
 class MapView {
 public:
     static MapView& getInstance();
@@ -64,19 +66,24 @@ public:
     Picked picked() const { return mPicked; }
 
     // 矩形选区（PS 风格矩形选框工具）：
-    //   右键点击 = 选方块；右键双击 = 选整区块；右键拖动 = 框选；
-    //   选区模式：新建（替换）/ 加选 / 减选；拖动时按住 Shift = 临时加选、Alt = 临时减选
+    //   选择键（默认右键；设置里可左右键互换）点击 = 选方块；双击 = 选整区块；拖动 = 按当前模式框选；
+    //   选区模式：新建（替换）/ 加选 / 减选；拖动时按住 Shift = 临时加选、Alt = 临时减选；
+    //   Ctrl+选择键拖动 = 加选框（独立于当前模式；同时按 Alt = 减选框），Ctrl+选择键单击 = 多点选择。
+    //   Ctrl+Shift 或 Ctrl+Alt + 选择键按住选区拖动 = 整体平移选区（不改变形状；悬停/拖动时边框加粗发光并带动画）；
+    //   未按在选区上时 Ctrl+Shift = 加选框、Ctrl+Alt = 减选框（保持原行为）。
+    //   另一键（默认左键）拖动 = 平移地图（互换后为右键）。
+    //   选区由若干矩形加/减操作按顺序合成：可形成任意直角多边形/带洞区域，绘制时高亮真实区域并沿轮廓画流动虚线。
     enum class SelMode { Replace, Add, Subtract };
     SelMode selMode() const { return mSelMode; }
     void    setSelMode(SelMode m) { mSelMode = m; }
 
     struct Selection {
         bool valid = false;
-        int  x1 = 0, z1 = 0, x2 = 0, z2 = 0; // 加选矩形的外包框
+        int  x1 = 0, z1 = 0, x2 = 0, z2 = 0; // 实际选中区域的紧包围框（不是加选矩形的外包框）
     };
     Selection selection() const { return mSel; }
     std::vector<SelOp> selectionOps() const { return mSelOps; }
-    // 有效选中格子数（-1 = 区域过大未精确统计）
+    // 有效选中格子数（精确值；仅超出 int 范围时为 -1）
     int selectionBlocks() const;
     // 由外部（准星/程序）设置的选区（单点或矩形，替换选区）
     void setSelection(int x1, int z1, int x2, int z2);
@@ -181,13 +188,24 @@ private:
     Selection mSel;
     uint64_t  mSelVersion = 0;
     mutable int      mSelBlocksCache        = -1;
-    mutable uint64_t mSelBlocksCacheVersion = 0;
+    mutable uint64_t mSelBlocksCacheVersion = ~0ull; // 初始与 mSelVersion(0) 不同，避免未进世界时命中初值 -1
 
     // 右键交互状态（按下位置 / 是否已开始拖动 / 双击等已处理需忽略本次拖动）
     bool   mRightDown     = false;
     bool   mDragPending   = false;
     bool   mRightSuppress = false;
+    bool   mDragCtrl      = false; // 本次选择键按下时按着 Ctrl（单击=多点选，拖动=加选框；+Alt=减选框）
+    bool   mLastWasDrag   = false; // 上一次选择键交互是框选/移动：避免被 ImGui 误判为双击选整区块
     ImVec2 mRightDownPos{};
+
+    // 选区整体平移（Ctrl+Shift / Ctrl+Alt + 选择键按住选区拖动）：不改变形状，所有矩形操作整体平移
+    bool               mMoveHover    = false; // 悬停在选区上且按住移动修饰键（边框加粗提示）
+    bool               mMoveActive   = false; // 正在拖动选区
+    float              mMoveHoverT   = 0.0f;  // 加粗/发光过渡 0→1（动画）
+    ImVec2             mMovePressMouse{};
+    int                mMoveDx       = 0;
+    int                mMoveDz       = 0;
+    std::vector<SelOp> mMoveBaseOps;          // 按下时的选区操作（按偏移量平移得到当前选区）
 
     ImVec2 mLastRectMin{};
     ImVec2 mLastRectMax{};

@@ -119,9 +119,30 @@ void UiTheme::load() {
                     }
                     if (j.contains("bgOpacity") && j["bgOpacity"].is_number()) mSettings.bgOpacity = j["bgOpacity"].get<float>();
                     if (j.contains("navStyle") && j["navStyle"].is_number_integer()) mSettings.navStyle = j["navStyle"].get<int>();
+                    if (j.contains("swapMapButtons") && j["swapMapButtons"].is_boolean()) mSettings.swapMapButtons = j["swapMapButtons"].get<bool>();
                     if (j.contains("tooltipOpacity") && j["tooltipOpacity"].is_number()) mSettings.tooltipOpacity = j["tooltipOpacity"].get<float>();
                     if (j.contains("descMode") && j["descMode"].is_number_integer()) mSettings.descMode = j["descMode"].get<int>();
                     if (j.contains("biomeListHeight") && j["biomeListHeight"].is_number()) mSettings.biomeListHeight = j["biomeListHeight"].get<float>();
+                    // 经典页签顺序 / 独立窗口（校验交给 TabManager::setState）
+                    if (j.contains("tabOrder") && j["tabOrder"].is_array()) {
+                        for (auto const& v : j["tabOrder"]) {
+                            if (v.is_number_integer()) mSettings.tabOrder.push_back(v.get<int>());
+                        }
+                    }
+                    if (j.contains("activeTab") && j["activeTab"].is_number_integer()) mSettings.activeTab = j["activeTab"].get<int>();
+                    if (j.contains("detachedTabs") && j["detachedTabs"].is_array()) {
+                        for (auto const& v : j["detachedTabs"]) {
+                            if (!v.is_object()) continue;
+                            DetachedTabSetting d;
+                            if (v.contains("page") && v["page"].is_number_integer()) d.page = v["page"].get<int>();
+                            if (v.contains("x") && v["x"].is_number()) d.x = v["x"].get<float>();
+                            if (v.contains("y") && v["y"].is_number()) d.y = v["y"].get<float>();
+                            if (v.contains("w") && v["w"].is_number()) d.w = v["w"].get<float>();
+                            if (v.contains("h") && v["h"].is_number()) d.h = v["h"].get<float>();
+                            if (v.contains("pos") && v["pos"].is_number_integer()) d.pos = v["pos"].get<int>();
+                            mSettings.detachedTabs.push_back(d);
+                        }
+                    }
                     auto readAnim = [&](char const* key, bool& out) {
                         if (j.contains(key) && j[key].is_boolean()) out = j[key].get<bool>();
                     };
@@ -157,9 +178,19 @@ void UiTheme::save() {
         j["accent"]     = {mSettings.accentRgb[0], mSettings.accentRgb[1], mSettings.accentRgb[2]};
         j["bgOpacity"]  = mSettings.bgOpacity;
         j["navStyle"]   = mSettings.navStyle;
+        j["swapMapButtons"] = mSettings.swapMapButtons;
         j["tooltipOpacity"] = mSettings.tooltipOpacity;
         j["descMode"]       = mSettings.descMode;
         j["biomeListHeight"] = mSettings.biomeListHeight;
+        if (!mSettings.tabOrder.empty()) j["tabOrder"] = mSettings.tabOrder;
+        j["activeTab"] = mSettings.activeTab;
+        if (!mSettings.detachedTabs.empty()) {
+            nlohmann::json arr = nlohmann::json::array();
+            for (auto const& d : mSettings.detachedTabs) {
+                arr.push_back({{"page", d.page}, {"x", d.x}, {"y", d.y}, {"w", d.w}, {"h", d.h}, {"pos", d.pos}});
+            }
+            j["detachedTabs"] = arr;
+        }
         j["animTheme"]  = mSettings.animTheme;
         j["animPage"]   = mSettings.animPage;
         j["animNav"]    = mSettings.animNav;

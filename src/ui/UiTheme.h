@@ -4,8 +4,16 @@
 
 #include <chrono>
 #include <string>
+#include <vector>
 
 namespace bedieditor {
+
+// 独立页签窗口的几何（经典页签模式下把页签拖出主窗口；随 ui.json 持久化）
+struct DetachedTabSetting {
+    int   page = 0;
+    float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
+    int   pos = 0; // 合并回主窗口时的恢复位置（主窗口页签序号）
+};
 
 // 界面外观设置（「设置」页可调；保存在 mods/BediEditor/ui.json）
 struct UiSettings {
@@ -25,8 +33,13 @@ struct UiSettings {
     float bgOpacity  = 0.94f;                        // 窗口/面板/弹窗背景不透明度（0.30..1.00）
     float tooltipOpacity = 0.96f;                    // 悬停提示框背景不透明度（0.30..1.00）
     int   navStyle   = 1;                            // 顶部导航栏：0=经典页签，1=胶囊导航（可点击/拖动切换）
+    bool  swapMapButtons = false;                    // 地图内左右键功能互换：false=左键平移/右键选取，true=右键平移/左键选取
     int   descMode   = 1;                            // 页面描述：0=保留控件旁文字描述，1=精简（移入悬停提示）
     float biomeListHeight = 180.0f;                  // 群系列表高度（可在群系页拖动分隔条调整；80..600）
+    // ---- 经典页签布局（可拖动排序 / 拖出为新窗口；仅经典页签模式）----
+    std::vector<int>                tabOrder;      // 主窗口页签顺序（page id；空 = 默认 0..8）
+    std::vector<DetachedTabSetting> detachedTabs;  // 独立窗口（按页）
+    int                             activeTab = 0; // 主窗口当前页
 };
 
 // 全局界面主题：样式配色（深/浅色 + 主题色 + 背景不透明度）、字体大小、界面动画开关、设置持久化。

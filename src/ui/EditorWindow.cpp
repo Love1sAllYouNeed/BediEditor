@@ -1,4 +1,6 @@
-﻿#include "ui/EditorWindow.h"
+#include "ui/EditorWindow.h"
+
+#include "diag/Log.h"
 
 #include "helper/InputHandler.h"
 #include "ui/BiomePanel.h"
@@ -50,6 +52,8 @@ void EditorWindow::draw() {
 
     if (!mOpen) return;
 
+    ensureTabs();
+
     // 窗口淡入动画（界面动画开启时约 0.20s；关闭时直接显示）
     float const now    = static_cast<float>(ImGui::GetTime());
     float       openA  = 1.0f;
@@ -62,44 +66,49 @@ void EditorWindow::draw() {
     ImGui::SetNextWindowSize(ImVec2(820, 600), ImGuiCond_FirstUseEver);
     bool visible = ImGui::Begin("BediEditor - 世界编辑器", &mOpen, ImGuiWindowFlags_MenuBar);
 
-    // 防崩溃：窗口不可见时跳过本帧内容（不访问游戏数据）
-    if (!visible) {
-        ImGui::End();
-        ImGui::PopStyleVar();
-        return;
-    }
-
-    if (ImGui::BeginMenuBar()) {
-        ImGui::TextUnformatted("BediEditor 1.4.0");
-        ImGui::EndMenuBar();
-    }
-
-    // 应用准星方块快照（与当前页签无关）
-    MapView::getInstance().applyCrosshairSnapshot();
-
-    // HSA / 群系修改后的「退出重进后生效」提示（跨页签一直显示，离开世界自动清空）
-    {
-        std::string const hint = ops::reloadHint();
-        if (!hint.empty()) {
-            ImGui::PushStyleColor(ImGuiCol_Text, UiTheme::getInstance().warnText());
-            ImGui::TextUnformatted(("提示：" + hint).c_str());
-            ImGui::PopStyleColor();
-            ImGui::SameLine();
-            if (ImGui::SmallButton("已重进/已重载")) ops::clearReloadHint();
-            ImGui::Separator();
+    // 主窗口不可见（折叠）时跳过本帧主窗口内容；独立页签窗口仍在下面继续绘制
+    if (visible) {
+        if (ImGui::BeginMenuBar()) {
+            ImGui::TextUnformatted("BediEditor 1.5.0");
+            ImGui::EndMenuBar();
         }
+
+        // 应用准星方块快照（与当前页签无关）
+        MapView::getInstance().applyCrosshairSnapshot();
+
+        // HSA / 群系修改后的「退出重进后生效」提示（跨页签一直显示，离开世界自动清空）
+        {
+            std::string const hint = ops::reloadHint();
+            if (!hint.empty()) {
+                ImGui::PushStyleColor(ImGuiCol_Text, UiTheme::getInstance().warnText());
+                ImGui::TextUnformatted(("提示：" + hint).c_str());
+                ImGui::PopStyleColor();
+                ImGui::SameLine();
+                if (ImGui::SmallButton("已重进/已重载")) ops::clearReloadHint();
+                ImGui::Separator();
+            }
+        }
+
+        // 顶部导航栏（经典页签：可拖动排序 / 拖出独立窗口 / 拖回合并；胶囊导航：点击或按住拖动切换）
+        drawNavBar();
+        syncActivePage();
+
+        // 当前页面 + 页面切换淡入
+        ImVec2 const contentTop = ImGui::GetCursorScreenPos();
+        drawPage();
+        drawPageFadeOverlay(contentTop.x, contentTop.y);
     }
-
-    // 顶部导航栏（经典页签 / 胶囊导航；点击或按住拖动切换页面）
-    drawNavBar();
-
-    // 当前页面 + 页面切换淡入
-    ImVec2 const contentTop = ImGui::GetCursorScreenPos();
-    drawPage();
-    drawPageFadeOverlay(contentTop.x, contentTop.y);
 
     ImGui::End();
     ImGui::PopStyleVar();
+
+    // 独立页签窗口 + 前景层（拖动幽灵 / 合并收窗动画 / 提示）。主窗口折叠时独立窗口仍显示。
+    {
+        TabManager::Style const st = tabStyle();
+        mTabs.drawDetachedWindows(st, [this](int page) { drawPageContent(page); });
+        mTabs.drawOverlay(st);
+        if (mTabs.takeDirty()) syncTabsSettings();
+    }
 }
 
 namespace {
@@ -129,14 +138,97 @@ int navHitTest(float mx, float const* xs, float const* ws, float gap, int count,
 
 } // namespace
 
-void EditorWindow::setPage(int page) {
-    if (page < 0 || page >= kPageCount || page == mPage) return;
-    mPage     = page;
+void EditorWindow::ensureTabs() {
+    if (mTabsInited) return;
+    UiTheme& theme = UiTheme::getInstance();
+    auto&    s     = theme.settings();
+    mTabs.init(kPageCount, kPageNames);
+    mTabs.setLogger([](char const* s) { diag::log("Tabs: %s", s); });
+    TabManager::State st;
+    st.order  = s.tabOrder;
+    st.active = s.activeTab;
+    for (auto const& d : s.detachedTabs) {
+        TabManager::WindowState w;
+        w.page = d.page;
+        w.x    = d.x;
+        w.y    = d.y;
+        w.w    = d.w;
+        w.h    = d.h;
+        w.pos  = d.pos;
+        st.detached.push_back(w);
+    }
+    mTabs.setState(st);
+    bool changed = false;
+    if (s.navStyle == UiTheme::kNavStylePill && !s.detachedTabs.empty()) {
+        // 胶囊导航不支持独立窗口：载入时直接合并
+        mTabs.dockAll();
+        changed = true;
+    }
+    mPage         = mTabs.activePage();
+    mLastNavStyle = s.navStyle;
+    mTabsInited   = true;
+    if (changed) syncTabsSettings();
+}
+
+TabManager::Style EditorWindow::tabStyle() const {
+    UiTheme&          theme = UiTheme::getInstance();
+    TabManager::Style st;
+    st.accent          = theme.accent();
+    st.animNav         = theme.animNav();
+    st.animPage        = theme.animPage();
+    st.dt              = theme.dt();
+    st.mainWindowTitle = "BediEditor - 世界编辑器";
+    return st;
+}
+
+void EditorWindow::syncTabsSettings() {
+    UiTheme& theme = UiTheme::getInstance();
+    auto&    s     = theme.settings();
+    auto     st    = mTabs.state();
+    s.tabOrder     = st.order;
+    s.activeTab    = std::max(0, st.active);
+    s.detachedTabs.clear();
+    for (auto const& w : st.detached) {
+        DetachedTabSetting d;
+        d.page = w.page;
+        d.x    = w.x;
+        d.y    = w.y;
+        d.w    = w.w;
+        d.h    = w.h;
+        d.pos  = w.pos;
+        s.detachedTabs.push_back(d);
+    }
+    theme.commit();
+}
+
+void EditorWindow::syncActivePage() {
+    int const ap = mTabs.activePage();
+    if (ap == mPage) return;
+    mPage     = ap;
     mPageFade = UiTheme::getInstance().animPage() ? 0.0f : 1.0f;
 }
 
+void EditorWindow::resetTabLayout() {
+    if (!mTabsInited) return;
+    mTabs.resetLayout();
+    mPillInit = false;
+    for (float& t : mPillHoldT) t = 0.0f;
+    syncTabsSettings();
+    syncActivePage();
+    // 主窗口置前，确保能看到恢复后的页签栏与内容
+    ImGui::SetWindowFocus("BediEditor - 世界编辑器");
+}
+
 void EditorWindow::drawPage() {
-    switch (mPage) {
+    if (mPage < 0) {
+        ImGui::TextDisabled("所有页签都已分离到独立窗口。把独立窗口的页签或标题栏拖回主窗口即可合并。");
+        return;
+    }
+    drawPageContent(mPage);
+}
+
+void EditorWindow::drawPageContent(int page) {
+    switch (page) {
     case 0: drawMapTab(); break;
     case 1: drawInspectorTab(); break;
     case 2: EntityInspector::getInstance().draw(); break;
@@ -180,18 +272,45 @@ void EditorWindow::drawPageFadeOverlay(float topX, float topY) {
 
 void EditorWindow::drawNavBar() {
     UiTheme& theme = UiTheme::getInstance();
-    // 切换导航样式时重置胶囊动画状态（避免从旧位置滑入）
+    // 切换导航样式时：胶囊→重新对齐胶囊动画；切到胶囊时自动把所有独立窗口合并回主窗口
     if (mLastNavStyle != theme.settings().navStyle) {
         mLastNavStyle = theme.settings().navStyle;
         mPillInit     = false;
+        for (float& t : mPillHoldT) t = 0.0f;
+        if (theme.settings().navStyle == UiTheme::kNavStylePill) {
+            bool anyDetached = false;
+            for (int p = 0; p < kPageCount; ++p) {
+                if (mTabs.isDetached(p)) {
+                    anyDetached = true;
+                    break;
+                }
+            }
+            if (anyDetached) {
+                mTabs.dockAll();
+                mTabs.resetTabAnim();
+                syncTabsSettings();
+                syncActivePage();
+            }
+        } else {
+            // 从胶囊切回经典：页签直接到位，不播放滑动
+            mTabs.resetTabAnim();
+        }
     }
-    if (theme.settings().navStyle == UiTheme::kNavStylePill) drawPillNav();
-    else drawClassicNav();
+    if (theme.settings().navStyle == UiTheme::kNavStylePill) {
+        drawPillNav();
+    } else {
+        ImVec2 const wp = ImGui::GetWindowPos();
+        ImVec2 const ws = ImGui::GetWindowSize();
+        mTabs.drawMainStrip(wp, ImVec2(wp.x + ws.x, wp.y + ws.y), tabStyle());
+    }
 }
 
-// 胶囊导航：圆角轨道 + 主题色胶囊高亮（类似现代设置页的顶部导航），支持点击 / 按住左右拖动切换
+// 胶囊导航：圆角轨道 + 主题色胶囊高亮（类似现代设置页的顶部导航），支持点击 / 按住左右拖动切换。
+// 胶囊模式保持原行为，不支持页签拖动排序 / 拖出独立窗口；页签顺序沿用经典模式里调整后的顺序。
 void EditorWindow::drawPillNav() {
-    UiTheme&   theme  = UiTheme::getInstance();
+    UiTheme&  theme = UiTheme::getInstance();
+    int const n     = mTabs.orderCount();
+    if (n <= 0) return;
     float const availW = ImGui::GetContentRegionAvail().x;
     float const fontSz = ImGui::GetFontSize();
     float const sc     = navFontScale();
@@ -207,35 +326,38 @@ void EditorWindow::drawPillNav() {
     dl->AddRectFilled(p0, ImVec2(p0.x + trackW, p0.y + trackH), ImGui::GetColorU32(ImGuiCol_FrameBg), trackH * 0.5f);
     dl->AddRect(p0, ImVec2(p0.x + trackW, p0.y + trackH), ImGui::GetColorU32(ImGuiCol_Border), trackH * 0.5f, 0, 1.0f);
 
+    int pages[kPageCount] = {};
+    for (int i = 0; i < n; ++i) pages[i] = mTabs.orderAt(i);
+
     // 标签宽度：自然宽度 + 均匀分散（类似参考图）；窗口过窄时压缩内边距
     float pad = 11.0f * sc;
     float widths[kPageCount] = {};
     float sumW = 0.0f;
     auto  compute = [&]() {
         sumW = 0.0f;
-        for (int i = 0; i < kPageCount; ++i) {
-            widths[i] = ImGui::CalcTextSize(kPageNames[i]).x + pad * 2.0f;
+        for (int i = 0; i < n; ++i) {
+            widths[i] = ImGui::CalcTextSize(kPageNames[pages[i]]).x + pad * 2.0f;
             sumW += widths[i];
         }
     };
     float const innerW = trackW - inset * 2.0f;
     compute();
     float gap = 2.0f;
-    if (sumW + gap * (kPageCount - 1) > innerW) {
+    if (sumW + gap * (n - 1) > innerW) {
         pad = 6.0f;
         compute();
     }
-    if (sumW + gap * (kPageCount - 1) > innerW) {
+    if (sumW + gap * (n - 1) > innerW) {
         gap = 0.0f;
         pad = 4.0f;
         compute();
     }
-    float const extra = innerW - sumW - gap * (kPageCount - 1);
-    if (extra > 0.0f && kPageCount > 1) gap = std::min(48.0f, gap + extra / (kPageCount - 1));
-    float const totalW = sumW + gap * (kPageCount - 1);
+    float const extra = innerW - sumW - gap * (n - 1);
+    if (extra > 0.0f && n > 1) gap = std::min(48.0f, gap + extra / (n - 1));
+    float const totalW = sumW + gap * (n - 1);
     float       x      = p0.x + inset + std::max(0.0f, (innerW - totalW) * 0.5f);
     float       rectX[kPageCount] = {};
-    for (int i = 0; i < kPageCount; ++i) {
+    for (int i = 0; i < n; ++i) {
         rectX[i] = x;
         x += widths[i] + gap;
     }
@@ -243,13 +365,39 @@ void EditorWindow::drawPillNav() {
     // 命中：悬停 / 按住拖动（按下即切换，拖动经过其他项也切换）
     bool const hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
     float const mx = ImGui::GetIO().MousePos.x;
-    int const idx  = hot ? navHitTest(mx, rectX, widths, gap, kPageCount, true) : -1;
-    if (ImGui::IsItemActive() && idx >= 0) setPage(idx);
-    int const hoverIdx = (hot && idx >= 0 && idx != mPage) ? idx : -1;
+    int const idx  = hot ? navHitTest(mx, rectX, widths, gap, n, true) : -1;
+    if (ImGui::IsItemActive() && idx >= 0) mTabs.selectPage(pages[idx]);
+
+    int activePos = 0;
+    for (int i = 0; i < n; ++i) {
+        if (pages[i] == mTabs.activePage()) {
+            activePos = i;
+            break;
+        }
+    }
+    int const hoverIdx = (hot && idx >= 0 && idx != activePos) ? idx : -1;
+
+    // 按住某项时轻微放大（0→1 平滑动画；界面动画关闭时立即到位）
+    int const heldIdx = (ImGui::IsItemActive() && idx >= 0) ? idx : -1;
+    {
+        bool const  anim = theme.animNav();
+        float const k    = 1.0f - std::exp(-theme.dt() * 20.0f);
+        for (int i = 0; i < n; ++i) {
+            float const target = (i == heldIdx) ? 1.0f : 0.0f;
+            float&      t      = mPillHoldT[i];
+            if (!anim) {
+                t = target;
+            } else {
+                t += (target - t) * k;
+                if (std::fabs(target - t) < 0.01f) t = target;
+            }
+        }
+    }
+    float const holdT = (heldIdx >= 0 && heldIdx < n) ? mPillHoldT[heldIdx] : 0.0f;
 
     // 胶囊滑动动画
-    float const targetX = rectX[mPage];
-    float const targetW = widths[mPage];
+    float const targetX = rectX[activePos];
+    float const targetW = widths[activePos];
     if (!mPillInit || !theme.animNav()) {
         mPillX    = targetX;
         mPillW    = targetW;
@@ -273,100 +421,39 @@ void EditorWindow::drawPillNav() {
         hc.w      = 0.55f;
         dl->AddRectFilled(ImVec2(rectX[hoverIdx], pillY0), ImVec2(rectX[hoverIdx] + widths[hoverIdx], pillY1), ImGui::GetColorU32(hc), pillR);
     }
-    // 当前胶囊：阴影 + 主题色填充
-    dl->AddRectFilled(ImVec2(mPillX, pillY0 + 1.5f), ImVec2(mPillX + mPillW, pillY1 + 1.5f), ImGui::GetColorU32(ImVec4(0, 0, 0, theme.dark() ? 0.35f : 0.18f)), pillR);
-    dl->AddRectFilled(ImVec2(mPillX, pillY0), ImVec2(mPillX + mPillW, pillY1), ImGui::GetColorU32(theme.accent()), pillR);
+    // 当前胶囊：阴影 + 主题色填充；按住时整体轻微放大（宽度约 +10%、上下各 +2.4px）
+    float const  growW  = mPillW * 0.10f * holdT * 0.5f;
+    float const  growH  = 2.4f * holdT;
+    float const  pillR2 = pillR + growH;
+    ImVec2 const pMin(mPillX - growW, pillY0 - growH);
+    ImVec2 const pMax(mPillX + mPillW + growW, pillY1 + growH);
+    dl->AddRectFilled(ImVec2(pMin.x, pMin.y + 1.5f + 0.8f * holdT), ImVec2(pMax.x, pMax.y + 1.5f + 0.8f * holdT), ImGui::GetColorU32(ImVec4(0, 0, 0, (theme.dark() ? 0.35f : 0.18f) + 0.10f * holdT)), pillR2);
+    dl->AddRectFilled(pMin, pMax, ImGui::GetColorU32(theme.accent()), pillR2);
 
     // 文字
-    ImFont* const font          = ImGui::GetFont();
-    ImVec4 const  textOnAccent  = theme.accentText();
-    ImVec4        textIdle      = ImGui::GetStyleColorVec4(ImGuiCol_Text);
-    textIdle.w                  = 0.62f;
-    ImVec4 const  textHover     = ImGui::GetStyleColorVec4(ImGuiCol_Text);
-    for (int i = 0; i < kPageCount; ++i) {
-        ImVec2 const ts = ImGui::CalcTextSize(kPageNames[i]);
-        ImVec2 const tp(rectX[i] + (widths[i] - ts.x) * 0.5f, p0.y + (trackH - ts.y) * 0.5f);
-        ImVec4 const tc = (i == mPage) ? textOnAccent : (i == hoverIdx ? textHover : textIdle);
-        dl->AddText(font, fontSz, tp, ImGui::GetColorU32(tc), kPageNames[i]);
+    ImFont* const font         = ImGui::GetFont();
+    ImVec4 const  textOnAccent = theme.accentText();
+    ImVec4        textIdle     = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+    textIdle.w                 = 0.62f;
+    ImVec4 const  textHover    = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+    for (int i = 0; i < n; ++i) {
+        char const* label = kPageNames[pages[i]];
+        float const scale = 1.0f + 0.075f * mPillHoldT[i]; // 按住的一项文字轻微放大
+        ImVec2 const ts   = ImGui::CalcTextSize(label);
+        ImVec2 const tp(rectX[i] + (widths[i] - ts.x * scale) * 0.5f, p0.y + (trackH - ts.y * scale) * 0.5f);
+        ImVec4 const tc = (i == activePos) ? textOnAccent : (i == hoverIdx ? textHover : textIdle);
+        dl->AddText(font, fontSz * scale, tp, ImGui::GetColorU32(tc), label);
     }
     ImGui::Dummy(ImVec2(0.0f, 3.0f * sc)); // 与内容区间距
-}
-
-// 经典页签：按原 TabBar 风格绘制（圆角上沿 + 选中页签填充 + 主题色上划线），同样支持点击 / 拖动切换
-void EditorWindow::drawClassicNav() {
-    UiTheme&   theme  = UiTheme::getInstance();
-    float const availW = ImGui::GetContentRegionAvail().x;
-    float const fontSz = ImGui::GetFontSize();
-    float const sc     = navFontScale();
-    float const rowH   = std::max(fontSz + 12.0f, 32.0f * sc);
-    ImVec2 const cur   = ImGui::GetCursorScreenPos();
-    ImGui::InvisibleButton("##navClassic", ImVec2(availW, rowH + 2.0f));
-    ImVec2 const p0  = ImGui::GetItemRectMin();
-    ImDrawList*  dl  = ImGui::GetWindowDrawList();
-
-    float pad = 13.0f * sc;
-    float widths[kPageCount] = {};
-    float sumW = 0.0f;
-    auto  compute = [&]() {
-        sumW = 0.0f;
-        for (int i = 0; i < kPageCount; ++i) {
-            widths[i] = ImGui::CalcTextSize(kPageNames[i]).x + pad * 2.0f;
-            sumW += widths[i];
-        }
-    };
-    compute();
-    if (sumW > availW - 2.0f) {
-        pad = 6.0f;
-        compute();
-    }
-    if (sumW > availW - 2.0f) {
-        pad = 3.0f;
-        compute();
-    }
-    float x = p0.x;
-    float rectX[kPageCount] = {};
-    for (int i = 0; i < kPageCount; ++i) {
-        rectX[i] = x;
-        x += widths[i];
-    }
-
-    bool const hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
-    float const mx = ImGui::GetIO().MousePos.x;
-    int const idx  = hot ? navHitTest(mx, rectX, widths, 0.0f, kPageCount, true) : -1;
-    if (ImGui::IsItemActive() && idx >= 0) setPage(idx);
-    int const hoverIdx = (hot && idx >= 0 && idx != mPage) ? idx : -1;
-
-    float const baseY = p0.y + rowH;
-    // 分隔底线
-    dl->AddRectFilled(ImVec2(p0.x, baseY - 1.0f), ImVec2(p0.x + availW, baseY), ImGui::GetColorU32(ImGuiCol_Separator));
-    // 悬停页签
-    if (hoverIdx >= 0) {
-        ImVec4 hc = ImGui::GetStyleColorVec4(ImGuiCol_TabHovered);
-        hc.w      = 0.55f;
-        dl->AddRectFilled(ImVec2(rectX[hoverIdx], p0.y + 3.0f), ImVec2(rectX[hoverIdx] + widths[hoverIdx], baseY), ImGui::GetColorU32(hc), 6.0f, ImDrawFlags_RoundCornersTop);
-    }
-    // 选中页签：填充（覆盖底线并略微连到内容区）+ 顶部主题色上划线
-    dl->AddRectFilled(ImVec2(rectX[mPage], p0.y + 3.0f), ImVec2(rectX[mPage] + widths[mPage], baseY + 3.0f), ImGui::GetColorU32(ImGuiCol_TabSelected), 6.0f, ImDrawFlags_RoundCornersTop);
-    dl->AddRectFilled(ImVec2(rectX[mPage] + 8.0f, p0.y + 3.0f), ImVec2(rectX[mPage] + widths[mPage] - 8.0f, p0.y + 5.5f), ImGui::GetColorU32(theme.accent()), 2.0f);
-
-    // 文字
-    ImFont* const font       = ImGui::GetFont();
-    ImVec4 const  textActive = ImGui::GetStyleColorVec4(ImGuiCol_Text);
-    ImVec4        textIdle   = textActive;
-    textIdle.w               = 0.62f;
-    for (int i = 0; i < kPageCount; ++i) {
-        ImVec2 const ts = ImGui::CalcTextSize(kPageNames[i]);
-        ImVec2 const tp(rectX[i] + (widths[i] - ts.x) * 0.5f, p0.y + 3.0f + (rowH - 3.0f - ts.y) * 0.5f);
-        ImVec4 const tc = (i == mPage) ? textActive : (i == hoverIdx ? textActive : textIdle);
-        dl->AddText(font, fontSz, tp, ImGui::GetColorU32(tc), kPageNames[i]);
-    }
-    ImGui::Dummy(ImVec2(0.0f, 2.0f * sc));
 }
 
 void EditorWindow::drawSettingsTab() { SettingsPanel::getInstance().draw(); }
 
 void EditorWindow::drawMapTab() {
     MapView& map = MapView::getInstance();
+    bool const        swapMapBtn = UiTheme::getInstance().settings().swapMapButtons;
+    char const* const selBtn     = swapMapBtn ? "左键" : "右键";
+    char const* const panBtn     = swapMapBtn ? "右键" : "左键";
 
     bool follow = map.follow();
     if (ImGui::Checkbox("跟随玩家", &follow)) map.setFollow(follow);
@@ -405,14 +492,29 @@ void EditorWindow::drawMapTab() {
         modeBtn("减选", MapView::SelMode::Subtract);
         if (hints::inlineDesc()) {
             ImGui::SameLine();
-            ImGui::TextDisabled("右键拖动框选（Shift 加选 / Alt 减选）· 右键点选方块 · 双击右键选整区块 · Ctrl+右键多点 · 左键拖动平移 · 滚轮缩放");
+            char hint[420];
+            std::snprintf(
+                hint,
+                sizeof(hint),
+                "%s拖动框选（Shift 加选 / Alt 减选）· Ctrl+%s拖动加选框 · %s点选/双击选整区块/Ctrl+%s单击多点 · "
+                "Ctrl+Shift/Alt+%s按住选区拖动移动选区 · %s拖动平移 · 滚轮缩放",
+                selBtn, selBtn, selBtn, selBtn, selBtn, panBtn
+            );
+            ImGui::TextDisabled("%s", hint);
         } else {
             ImGui::SameLine();
-            hints::hintIcon(
-                "鼠标：左键拖动平移；滚轮以鼠标为中心缩放；右键点选方块；右键双击选整区块；"
-                "右键拖动框选（新建/加选/减选，Shift 临时加选 / Alt 临时减选）；Ctrl+右键多点选择。",
-                "##mapMouseHint"
+            char hint[520];
+            std::snprintf(
+                hint,
+                sizeof(hint),
+                "鼠标：%s拖动平移；滚轮以鼠标为中心缩放；%s点选方块；%s双击选整区块；"
+                "%s拖动框选（新建/加选/减选，Shift 临时加选 / Alt 临时减选）；"
+                "Ctrl+%s拖动加选框（同时按住 Alt = 减选框）；Ctrl+%s单击多点选择；"
+                "Ctrl+Shift 或 Ctrl+Alt + %s按住选区拖动 = 整体移动选区（不改变形状，边框加粗发光）。"
+                "（设置「地图操作」可左右键互换，仅地图内生效）",
+                panBtn, selBtn, selBtn, selBtn, selBtn, selBtn, selBtn
             );
+            hints::hintIcon(hint, "##mapMouseHint");
         }
     }
 
@@ -429,10 +531,17 @@ void EditorWindow::drawMapTab() {
         }
     } else {
         if (hints::inlineDesc()) {
-            ImGui::TextDisabled("尚未选区：右键拖动框选（当前模式「%s」，Shift 临时加选 / Alt 临时减选）；双击右键选整区块；Ctrl+右键逐个点多选（详见「关于」）。", modeName);
+            ImGui::TextDisabled("尚未选区：%s拖动框选（当前模式「%s」，Shift 临时加选 / Alt 临时减选）；Ctrl+%s拖动加选框（+Alt 减选框）；双击%s选整区块；Ctrl+%s单击逐个点多选；Ctrl+Shift/Alt+%s按住选区拖动可移动选区（详见「关于」）。", selBtn, modeName, selBtn, selBtn, selBtn, selBtn);
         } else {
             ImGui::TextDisabled("尚未选区");
-            hints::tipLast("右键拖动框选（当前模式可切「新建/加选/减选」，Shift 临时加选 / Alt 临时减选）；双击右键选整区块；Ctrl+右键逐个点多选。");
+            char tip[420];
+            std::snprintf(
+                tip,
+                sizeof(tip),
+                "%s拖动框选（当前模式可切「新建/加选/减选」，Shift 临时加选 / Alt 临时减选）；Ctrl+%s拖动加选框（+Alt 减选框）；双击%s选整区块；Ctrl+%s单击逐个点多选；Ctrl+Shift/Alt+%s按住选区拖动 = 整体移动选区（不改变形状）。",
+                selBtn, selBtn, selBtn, selBtn, selBtn
+            );
+            hints::tipLast(tip);
         }
     }
 
@@ -444,8 +553,8 @@ void EditorWindow::drawMapTab() {
     ImVec2 avail = ImGui::GetContentRegionAvail();
     ImVec2 size(avail.x, std::max(avail.y - 8.0f, 60.0f));
     ImVec2 canvasMin = ImGui::GetCursorScreenPos();
-    // 用 InvisibleButton 捕获鼠标左键：左键拖拽平移地图时不会拖动整个窗口
-    ImGui::InvisibleButton("##mapCanvas", size, ImGuiButtonFlags_MouseButtonLeft);
+    // 用 InvisibleButton 捕获鼠标按键（左右都捕获，兼容「地图左右键互换」）：拖拽地图/框选时不会拖动整个窗口
+    ImGui::InvisibleButton("##mapCanvas", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
     ImVec2 canvasMax(canvasMin.x + size.x, canvasMin.y + size.y);
     bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
 
@@ -457,7 +566,7 @@ void EditorWindow::drawInspectorTab() {
 }
 
 void EditorWindow::drawAboutTab() {
-    ImGui::TextUnformatted("BediEditor 1.4.0");
+    ImGui::TextUnformatted("BediEditor 1.5.0");
     ImGui::TextUnformatted("游戏内世界编辑器（LeviLamina Client），功能对齐 BedrockMap。");
     ImGui::Separator();
 
@@ -465,7 +574,7 @@ void EditorWindow::drawAboutTab() {
         ImGui::TextWrapped(
             "「设置」页：深色 / 浅色模式（切换时整套配色约 0.25s 平滑渐变）、主题颜色（8 个预设 + 自定义取色，切换同样渐变）、"
             "字体大小（14–24 px，默认 18，松手后重建微软雅黑字体图集）、背景不透明度（30%%–100%%，作用于窗口 / 面板 / 弹窗 / 标题栏）、"
-            "顶部导航栏样式（胶囊导航 / 经典页签）、页面描述模式（保留文字描述 / 精简为悬停提示）、提示框背景不透明度、群系列表高度、界面动画。"
+            "顶部导航栏样式（胶囊导航 / 经典页签）、重置导航栏布局、地图左右键互换（仅地图内）、页面描述模式（保留文字描述 / 精简为悬停提示）、提示框背景不透明度、群系列表高度、界面动画。"
             "设置即时生效并自动保存到 mods/BediEditor/ui.json。"
         );
         ImGui::TextWrapped(
@@ -473,12 +582,18 @@ void EditorWindow::drawAboutTab() {
             "“提示框背景不透明度”只影响悬停提示框（30%%–100%%，默认 96%%），不影响右键菜单/弹窗。切到「保留文字描述」则恢复原内联说明样式。"
         );
         ImGui::TextWrapped(
-            "界面动画：可逐项开关——主题/主题色渐变、页面/窗口淡入、导航胶囊滑动、地图平滑缩放/跟随、选框流动虚线、「已修改」闪烁提示、NBT 树平滑滚动；"
+            "界面动画：可逐项开关——主题/主题色渐变、页面/窗口淡入与分离/合并动画、导航胶囊滑动与页签拖动滑动、地图平滑缩放/跟随、选框流动虚线、「已修改」闪烁提示、NBT 树平滑滚动；"
             "总开关关闭时全部动画关闭（各分项状态保留）。"
         );
         ImGui::TextWrapped(
-            "顶部导航栏：两种样式都支持「点击」或「按住鼠标左右拖动」切换页面；胶囊导航为圆角轨道 + 主题色胶囊高亮（高亮胶囊会滑动到新位置），"
-            "经典页签为原 TabBar 风格（圆角上沿 + 主题色上划线）。页面切换时内容区域淡入（约 0.18s），不会瞬间硬切。"
+            "顶部导航栏：胶囊导航为圆角轨道 + 主题色胶囊高亮（高亮胶囊会滑动到新位置），保持原行为：点击或按住鼠标左右拖动切换页面，"
+            "不支持拖动排序 / 分离窗口。经典页签为原 TabBar 风格（圆角上沿 + 主题色上划线），除点击切换外还支持浏览器式操作："
+            "按住页签左右拖动可调整顺序（其他页签滑动让位、插入处显示主题色指示条）；把页签拖到主窗口外松开 → 该页在新窗口打开（淡入放大）；"
+            "把新窗口的页签或标题栏拖回主窗口（页签栏内按落点插入，内容区恢复原位置）→ 合并；点独立窗口的 X 或「合并回主窗口」按钮也会合并（窗口收进页签的动画）；"
+            "拖动中页签以半透明幽灵跟随光标并提示「新建窗口 / 合并回主窗口」；独立窗口始终显示在主窗口之上（不会被主窗口盖住找不到），点 X / 「合并回主窗口」/ 拖标题栏均可收回。"
+            "切到胶囊导航时，所有独立窗口会自动合并回主窗口；胶囊导航按住某项时该项会轻微放大（约 +10% 宽、上下 +2.4px，带平滑动画，受「导航胶囊滑动 / 页签滑动」开关控制）。"
+            "「设置 → 顶部导航栏 → 重置导航栏布局」：恢复原始顺序（地图 方块信息 实体 玩家 结构 区块 群系 设置 关于）、合并所有独立窗口、回到地图页，并清除已保存的页签布局。"
+            "页面切换时内容区域淡入（约 0.18s），不会瞬间硬切。"
         );
         ImGui::TextWrapped(
             "群系列表高度：在「群系」页拖动列表下方分隔条即可调整（80–600 px；双击恢复 180 px），也可在设置页「布局」里拖动滑块，值会随设置保存。"
@@ -508,15 +623,22 @@ void EditorWindow::drawAboutTab() {
             "群系着色用草地染色显示各群系分布，便于检查群系修改结果。贴图首次加载每帧最多 8 张，新区域会逐帧补齐。"
         );
         ImGui::TextWrapped(
-            "鼠标：左键拖动 = 平移地图；滚轮 = 以鼠标为中心缩放；右键点方块 = 选中（黄框）；"
-            "右键双击 = 快速选中该方块所在整个区块（16×16）；Ctrl+右键 = 多点选择（橙色标记，用于批量加 HSA 刷怪点）。"
+            "鼠标（默认）：左键拖动 = 平移地图；滚轮 = 以鼠标为中心缩放；右键点方块 = 选中（黄框）；"
+            "右键双击 = 快速选中该方块所在整个区块（16×16）；Ctrl+右键单击 = 多点选择（橙色标记，用于批量加 HSA 刷怪点）；"
+            "Ctrl+右键拖动 = 加选框（同时按住 Alt = 减选框）。"
+            "「设置 → 地图操作 → 左右键功能互换（仅地图内）」开启后：左键 = 选取/框选/移动选区，右键拖动 = 平移地图（组合键不变；仅地图画布内生效）。"
+        );
+        ImGui::TextWrapped(
+            "选区移动：按住 Ctrl+Shift 或 Ctrl+Alt，在选择键（默认右键）按住选区内部或轮廓拖动 → 整个选区按整格平移，不改变形状（加选/减选构成的多边形、带洞区域会一起移动）；"
+            "未按在选区上时 Ctrl+Shift = 加选框、Ctrl+Alt = 减选框（保持原行为）。悬停或按住选区时选区边框会平滑加粗并发光，拖动时有呼吸脉冲与 Δx/Δz 提示（受「选框流动虚线」动画开关控制）。"
         );
         ImGui::TextWrapped(
             "选区（PS 风格矩形选框工具）：工具栏「选区模式」= 新建（替换）/ 加选 / 减选；右键拖动即可框选，"
             "拖动中按住 Shift 临时加选、按住 Alt 临时减选（优先级高于模式按钮）。"
-            "新建/加选用蓝色预览，减选用红色预览；拖拽中保留已提交选区的流动虚线；松开鼠标后只显示最终选区框——"
-            "PS 风格黑白流动虚线框（加粗），同时保留多个加/减矩形操作（按顺序生效，后减的挖掉先加的）。"
-            "结构导出/导入与区块 / HSA 使用选区外包框；群系修改使用精确的加 / 减选区。"
+            "选区由若干矩形加 / 减操作按顺序合成：可拼出任意直角多边形、带洞形状（后减的挖掉先加的）；"
+            "选中区域以蓝色高亮，并沿真实轮廓（外轮廓 + 洞）画 PS 风格黑白流动虚线，拖动中实时显示合成结果；"
+            "蓝色预览 = 新建 / 加选，红色预览 = 减选。"
+            "结构导出 / 导入与区块 / HSA 使用选区的紧包围框（实际选中区域的外包框）；群系修改使用精确的加 / 减选区。"
         );
     }
 
@@ -613,7 +735,8 @@ void EditorWindow::drawAboutTab() {
         );
         ImGui::TextWrapped(
             "快捷键：M 打开 / 关闭编辑器。地图：左键拖动平移、滚轮缩放、右键点选方块、右键双击选整区块、"
-            "右键拖动框选（Shift 加选、Alt 减选）、Ctrl+右键多选。NBT 树：右键点选 / 按住右键拖动多选，松开弹出菜单。"
+            "右键拖动框选（Shift 加选、Alt 减选）、Ctrl+右键拖动加选框（+Alt 减选框）、Ctrl+右键单击多选。"
+            "NBT 树：右键点选 / 按住右键拖动多选，松开弹出菜单。"
         );
     }
 
@@ -621,7 +744,7 @@ void EditorWindow::drawAboutTab() {
         ImGui::TextWrapped(
             "参考：bedrock-dev/BedrockMap（功能与格式）、bedrock-level（LevelDB / HSA / mcstructure 格式）、"
             "CoralFans-Dev/CoralMap（DX11 / ImGui 接入，CC0）、LeviLamina（加载器）。"
-            "BediEditor 1.4.0，MIT 许可。"
+            "BediEditor 1.5.0，MIT 许可。"
         );
     }
 }

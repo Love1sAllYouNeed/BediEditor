@@ -82,7 +82,7 @@ vendor/imgui          vendored ImGui（xmake 包或源码树）
 - 本地 SDK 包 `packages/levilamina-client-sdk.lua`：下载 LeviLamina Client 官方 release zip，
   用 dumpbin/lib 生成 LeviLamina 导入库，解出 ll/api 与 mc 头文件，依赖 bedrockdata client 包
   （做法参照 Lamium 的打包工程，实现为自写配方）。
-- 仓库根 `lip.toml`（lip format 4，包 ID `github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor`）：
+- 仓库根 `lip.toml`（lip format 4，包 ID `github.com/Love1sAllYouNeed/BediEditor`——v1.5.0 起迁移；1.0.1–1.4.0 旧版本仍在旧 ID `github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor` 下）：
   每个变体都有 `side="client"`、`platform="win-x64"` 条目（客户端模组，无服务端构建）。
   默认变体 `""`（= `26_60`）依赖 `"github.com/LiteLDev/LeviLamina" = ">=26.60.8 <26.61.0"`；
   变体 `26_51` 依赖 `"github.com/LiteLDev/LeviLamina#client" = "26.51.*"`。
