@@ -1,3 +1,6 @@
+# Package id keeps the repository's former owner: the account was renamed to Love1sAllYouNeed on
+# 2026-12-24 and GitHub redirects the old address, so the lip package identity and the levimc.org
+# page URL stay stable; the repository, its raw files and the logo link use the new owner.
 format = 4
 id = "github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor"
 version = "1.4.0"
@@ -6,7 +9,7 @@ version = "1.4.0"
 name = "BediEditor"
 description = "In-game world editor for Minecraft Bedrock (LeviLamina Client): live map, biome editing, HSA structure spawn points, chunk copy/paste, .mcstructure export/import, block/entity/player NBT editing, themes and settings."
 tags = ["utility", "management"]
-logo = "https://raw.githubusercontent.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/main/logo.png"
+logo = "https://raw.githubusercontent.com/Love1sAllYouNeed/BediEditor/main/logo.png"
 
 # BediEditor is built against one LeviLamina line at a time, so every supported line is a
 # variant named after it: 26_60 for LeviLamina 26.60.x (Minecraft 1.26.60) and 26_51 for
