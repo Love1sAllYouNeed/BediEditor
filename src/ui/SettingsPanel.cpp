@@ -1,6 +1,7 @@
 #include "ui/SettingsPanel.h"
 
 #include "ui/UiHints.h"
+#include "ui/EditorWindow.h"
 #include "ui/UiTheme.h"
 
 #include <imgui.h>
@@ -117,8 +118,10 @@ void SettingsPanel::draw() {
 
     // ---- 顶部导航栏 ----
     char const* const navDesc =
-        "两种样式均支持点击或按住鼠标左右拖动切换页面；切换后当前页保持不变。"
-        "胶囊导航：圆角轨道 + 主题色胶囊高亮（切页时高亮胶囊滑动，类似现代设置页）；经典页签：原 TabBar 风格（圆角上沿 + 主题色上划线）。";
+        "两种样式均支持点击切换页面，切换后当前页保持不变。"
+        "胶囊导航：圆角轨道 + 主题色胶囊高亮（切页时高亮胶囊滑动），保持原行为：支持按住左右拖动切换页面，不支持拖动排序 / 分离窗口。"
+        "经典页签：原 TabBar 风格（圆角上沿 + 主题色上划线），支持浏览器式操作——按住页签左右拖动调整顺序；"
+        "把页签拖到主窗口外松开 → 新窗口打开；把新窗口的页签或标题栏拖回主窗口 → 合并；切到胶囊导航时独立窗口会自动合并回来。";
     hints::section("顶部导航栏", navDesc);
     if (optionButton("胶囊导航", "navPill", s.navStyle == UiTheme::kNavStylePill)) {
         s.navStyle = UiTheme::kNavStylePill;
@@ -131,10 +134,14 @@ void SettingsPanel::draw() {
         changed    = true;
     }
     hints::tipLast(navDesc);
+    ImGui::SameLine();
+    if (ImGui::Button("重置导航栏布局")) EditorWindow::getInstance().resetTabLayout();
+    hints::tipLast("恢复原始页签顺序（地图 方块信息 实体 玩家 结构 区块 群系 设置 关于）、把所有独立窗口合并回主窗口、并回到地图页；同时清除已保存的页签布局。不小心把页签拖出/弄丢时点这里即可恢复。");
     if (hints::inlineDesc()) {
         ImGui::SameLine();
-        ImGui::TextDisabled("两种样式均支持点击或按住鼠标左右拖动切换页面；切换后当前页保持不变");
-        ImGui::TextDisabled("胶囊导航：圆角轨道 + 主题色胶囊高亮（切页时高亮胶囊滑动，类似现代设置页）；经典页签：原 TabBar 风格（圆角上沿 + 主题色上划线）。");
+        ImGui::TextDisabled("胶囊导航：点击或按住拖动切换页面（不排序 / 不分离）；经典页签：点击切换 + 拖动排序 / 拖出为新窗口 / 拖回合并");
+        ImGui::TextDisabled("经典页签支持浏览器式操作：按住页签左右拖动调整顺序；拖出主窗口 → 新窗口；把新窗口的页签或标题栏拖回主窗口 → 合并（均带动画）；切到胶囊导航会自动合并所有独立窗口。");
+        ImGui::TextDisabled("「重置导航栏布局」：恢复原始顺序、合并所有独立窗口、回到地图页，并清除保存的页签布局。");
     }
 
     // ---- 字体大小 ----
@@ -235,6 +242,20 @@ void SettingsPanel::draw() {
     }
     if (hints::inlineDesc()) ImGui::TextDisabled("%s", layoutDesc);
 
+    // ---- 地图操作 ----
+    char const* const mapCtrlDesc =
+        "仅影响地图画布内的鼠标操作，其他页面按钮不变。默认：左键拖动平移地图、右键点选/框选/移动选区；"
+        "开启互换后：左键点选/框选/移动选区，右键拖动平移地图（Ctrl / Shift / Alt 组合键不变）。"
+        "选区移动：按住 Ctrl+Shift 或 Ctrl+Alt，在选择键（默认右键）按住选区内部或轮廓拖动即可整体平移选区，不改变形状；"
+        "悬停/拖动时选区边框会加粗发光并带动画。";
+    hints::section("地图操作", mapCtrlDesc);
+    if (ImGui::Checkbox("左右键功能互换（仅地图内）", &s.swapMapButtons)) changed = true;
+    hints::tipLast(mapCtrlDesc);
+    if (hints::inlineDesc()) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("开：左键=选区 / 右键=平移；关：左键=平移 / 右键=选区（仅地图内生效）");
+    }
+
     // ---- 界面动画 ----
     char const* const animDesc =
         "关闭总开关后全部动画立即关闭；总开关开启时可逐项切换。关闭某项后对应效果立即到位/静止，不影响功能。";
@@ -254,7 +275,7 @@ void SettingsPanel::draw() {
     }
     if (hints::inlineDesc()) {
         ImGui::SameLine();
-        ImGui::TextDisabled("主题渐变 · 页面淡入 · 导航胶囊滑动 · 窗口淡入 · 地图平滑缩放/跟随 · 选框流动虚线 · 「已修改」闪烁提示 · NBT 树平滑滚动");
+        ImGui::TextDisabled("主题渐变 · 页面淡入 · 导航胶囊滑动 · 页签拖动滑动 · 窗口淡入与分离/合并 · 地图平滑缩放/跟随 · 选框流动虚线 · 「已修改」闪烁提示 · NBT 树平滑滚动");
     }
     {
         bool const master = s.animations;
@@ -265,10 +286,10 @@ void SettingsPanel::draw() {
         };
         AnimItem const items[] = {
             {"主题 / 主题色渐变", "深/浅色、主题色、背景不透明度变化时整套配色约 0.25s 平滑过渡", &s.animTheme},
-            {"页面 / 窗口淡入", "切换页面时内容区约 0.18s 淡入；打开编辑器窗口时淡入", &s.animPage},
-            {"导航胶囊滑动", "切换页面时高亮胶囊滑动到新位置", &s.animNav},
+            {"页面 / 窗口淡入", "切换页面时内容区约 0.18s 淡入；打开编辑器窗口时淡入；经典页签拖出/合并独立窗口时的窗口动画", &s.animPage},
+            {"导航胶囊滑动 / 页签滑动", "切换页面时高亮胶囊滑动到新位置、胶囊导航按住某项时轻微放大；经典页签拖动排序/让位/落位时的滑动与提示条", &s.animNav},
             {"地图平滑缩放 / 跟随", "滚轮以鼠标为锚点平滑缩放；跟随玩家时平滑移动", &s.animMap},
-            {"选框流动虚线", "地图选区虚线流动；关闭后虚线静止", &s.animMarch},
+            {"选框流动虚线", "地图选区虚线流动；关闭后虚线静止；选区可移动/拖动时的边框加粗发光动画也由它控制", &s.animMarch},
             {"「已修改」闪烁提示", "NBT 编辑未写入提示闪烁；关闭后常亮", &s.animBlink},
             {"NBT 树平滑滚动", "NBT 树形编辑界面滚轮滚动带缓动；关闭后直接滚动", &s.animScroll},
         };
@@ -333,9 +354,12 @@ void SettingsPanel::draw() {
             "设置保存在 mods/BediEditor/ui.json；退出世界不会重置。"
             "字体大小通过重建微软雅黑字体图集实现（14–24 px），全部界面同步缩放；"
             "主题色影响标题栏/顶部导航/当前页签/按钮高亮/复选框/滑块/NBT 选中行等；"
-            "深/浅色与主题色切换、页面切换、导航胶囊滑动、地图缩放/跟随、选框流动、闪烁提示、NBT 树滚动均可在「界面动画」里逐项开关；"
+            "深/浅色与主题色切换、页面切换、导航胶囊滑动与按住放大、页签拖动/分离合并、地图缩放/跟随、选框流动与选区移动加粗动画、闪烁提示、NBT 树滚动均可在「界面动画」里逐项开关；"
+            "导航栏布局可在「顶部导航栏」点「重置导航栏布局」恢复原始顺序并合并所有独立窗口；"
+            "地图内左右键可在「地图操作」里互换（仅地图内）：选区移动 = Ctrl+Shift 或 Ctrl+Alt + 选择键按住选区拖动；"
+
             "「页面描述与提示」可切换“保留文字描述 / 精简为悬停提示”，并单独调整提示框背景不透明度；"
-            "群系列表高度可在「群系」页拖动分隔条或在本页「布局」里调整。"
+            "群系列表高度可在「群系」页拖动分隔条或在本页「布局」里调整；经典页签的排序与独立窗口位置/大小会随 ui.json 持久化。"
         );
         ImGui::PopTextWrapPos();
         ImGui::EndPopup();

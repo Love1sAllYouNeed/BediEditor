@@ -1,6 +1,6 @@
 <p align="center"><img src="logo.png" width="128" alt="BediEditor logo"></p>
 
-# BediEditor 1.4.0（Minecraft 1.26.51 兼容版）
+# BediEditor 1.5.0（Minecraft 1.26.51 兼容版）
 
 Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 模组，ImGui 界面）。
 功能对齐 BedrockMap：地图、群系编辑、HSA（结构刷怪点）、区块复制粘贴、结构导出/导入、
@@ -8,8 +8,8 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 
 - **本分支**：`mc-1.26.51`（根目录布局；26.60 主线在 [`main`](https://github.com/Love1sAllYouNeed/BediEditor/tree/main) 分支）
 - **兼容版本**：Minecraft **1.26.51.x** + LeviLamina Client **26.51.9**
-  （对应发布包 `BediEditor-v1.4.0-mc1.26.51-ll26.51.9.zip`，与 26.60 构建在同一个 Release）
-- 本版 DLL SHA-256：`A658CB2662C75E6842B184C36803905B3B1A7B27BB1AA72EBB054957B1D8E942`
+  （对应发布包 `BediEditor-v1.5.0-mc1.26.51-ll26.51.9.zip`，与 26.60 构建在同一个 Release）
+- 本版 DLL SHA-256：`78805B3611D88D818C315B64C5DC9A4672383FACA116886A91F63631667D0A4D`
 - 与 `main`（26.60）的功能/源码差异只有 2 个文件（客户端钩子入口、`BlockType::mMaterial` 兼容），
   详见 `docs/PORTING-26.51.md`。
 
@@ -18,9 +18,9 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 ### LeviLauncher / LeviMC 或 lip（推荐）
 
 - **LeviLauncher**：资源中心 → **LeviMC** → 搜索 `BediEditor` → 选择实例安装。默认变体为 1.26.60 构建；**1.26.51 实例请在模组页面把变体切到 `26_51`**。
-- 仓库账号已由 `damnminecraftxyzxyzxyz-ship-it` 改名为 `Love1sAllYouNeed`（旧链接重定向）；lip 包 ID / 资源页地址沿用旧用户名以保持稳定。
-- **lip**：`lip install github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor`（默认 1.26.60）或 `lip install github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor#26_51`（1.26.51）。
-- 资源页：<https://levimc.org/zh-Hans/mods/github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/>（包文件为仓库根 `lip.toml`，两个变体分别对应 1.26.60 与 1.26.51 构建）。
+- 仓库账号已由 `damnminecraftxyzxyzxyz-ship-it` 改名为 `Love1sAllYouNeed`（旧链接重定向）。**自 v1.5.0 起 lip 包 ID / 资源页地址迁移到新用户名** `github.com/Love1sAllYouNeed/BediEditor`；1.0.1–1.4.0 旧版本仍留在旧 ID 页（旧地址页指向新页）；旧 ID 安装的用户请安装新 ID 的 v1.5.0。
+- **lip**：`lip install github.com/Love1sAllYouNeed/BediEditor`（默认 1.26.60）或 `lip install github.com/Love1sAllYouNeed/BediEditor#26_51`（1.26.51）；旧包 ID 仍可安装旧版本。
+- 资源页：<https://levimc.org/zh-Hans/mods/github.com/Love1sAllYouNeed/BediEditor/>（包文件为仓库根 `lip.toml`，两个变体分别对应 1.26.60 与 1.26.51 构建；旧资源页保留旧版本并指向新页）。
 
 ### 手动安装
 
@@ -33,7 +33,10 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 - **地图**：2D 俯视地表图，已加载区块（半径 12 区块）自动扫描；地表色 = 方块顶面贴图平均色 × 群系染色 + 高度阴影；
   玻璃/屏障等透视方块会看到下层；区块/坐标/群系着色/网格开关；**左键拖动平移、滚轮缩放**；
   **右键点选方块、右键双击选整区块、右键拖动框选（PS 风格：新建/加选/减选，Shift 加选、Alt 减选）、Ctrl+右键拖动加选框（+Alt 减选框）、Ctrl+右键单击多点选**；
+  **Ctrl+Shift 或 Ctrl+Alt + 右键按住选区拖动 = 整体平移选区**（不改变形状；悬停/拖动时边框平滑加粗发光并带动画，未按在选区上时仍是加选框 / 减选框）；
   选区由矩形加 / 减按顺序合成，可拼出任意直角多边形 / 带洞区域（选中区域高亮 + 沿真实轮廓的流动虚线，减选实时挖掉）；方块变化实时刷新；悬停显示坐标/群系/方块名。
+  设置 →「地图操作」可开关**左右键功能互换（仅地图内）**（左键 = 选取/框选/移动选区，右键拖动 = 平移地图）。
+- **导航栏**：经典页签可拖动排序 / 拖出独立窗口 / 拖回合并（带动画，独立窗口置前）；**设置 → 顶部导航栏 → 重置导航栏布局**可恢复原始顺序、合并全部独立窗口并回到地图页；胶囊导航按住按钮轻微放大。
 - **群系**：地图选方块读取群系；选目标群系后把选区覆盖列的整列群系改为目标群系
   （已加载区块 `_setBiome` + 存盘；未加载区块直接改写 LevelDB Data3D/Data2D）；支持「同时修改未加载区块」。
   **写后需退出重进（或重载区块）生效**，编辑器顶部显示提示。
@@ -44,7 +47,9 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 - **结构**：选区（X/Z + Y 范围）导出/导入 `.mcstructure`（方块调色板 + 状态 + 方块实体 + 实体）。
 - **方块信息**：方块名/坐标/群系 + 方块实体 NBT 树形编辑（搜索、十六进制、行内编辑、多选右键菜单、片段、SNBT 文本；`Ctrl+Z` 撤销 / `Ctrl+Y` 重做 / `Ctrl+C` 复制 / `Ctrl+X` 剪切 / `Ctrl+V` 粘贴 / `Delete` 删除，工具栏也有撤销/重做；粘贴到 List 追加元素、粘贴到 Compound 按同名 key 覆盖；行内输入框宽度自适应字号与数值，数值步进按钮为自绘 -/+ 不挤占输入框）；每个 NBT 编辑界面顶部提示「建议在每次编辑前重新读取一次」。
 - **实体 / 玩家**：附近实体列表与 NBT 编辑；本地玩家 NBT 编辑 / 坐标 / 生命等。
-- **设置页**：深色 / 浅色模式、主题颜色（8 个预设 + 自定义取色）、字体大小（14–24 px，默认 18，松手后重建微软雅黑字体图集）、背景不透明度（30%–100%，作用于窗口/面板/弹窗/标题栏）、顶部导航栏样式（胶囊导航 / 经典页签，均可点击或按住拖动切换页面）、界面动画开关（主题渐变、页面切换淡入、导航胶囊滑动、窗口淡入、地图平滑缩放与跟随、选框流动虚线、「已修改」闪烁提示；关闭后全部立即切换、虚线静止）；设置即时生效并自动保存到 `mods/BediEditor/ui.json`，换世界/重启保留。
+- **设置页**：深色 / 浅色模式、主题颜色（8 个预设 + 自定义取色）、字体大小（14–24 px，默认 18，松手后重建微软雅黑字体图集）、背景不透明度（30%–100%，作用于窗口/面板/弹窗/标题栏）、顶部导航栏样式（胶囊导航 / 经典页签；经典页签支持拖动排序、拖出独立窗口与拖回合并）、地图左右键互换（仅地图内）、界面动画开关（主题渐变、页面切换淡入、导航胶囊/页签滑动、窗口分离与合并、窗口淡入、地图平滑缩放与跟随、选框流动虚线、「已修改」闪烁提示；关闭后全部立即切换、虚线静止）；设置即时生效并自动保存到 `mods/BediEditor/ui.json`，换世界/重启保留。
+- **经典页签排序 / 独立窗口（仅经典页签模式）**：按住页签左右拖动调整顺序；拖出主窗口 → 新窗口；把新窗口的页签或标题栏拖回主窗口 → 合并；
+  页签滑动让位、拖动幽灵、窗口淡入与收进页签等动画（受界面动画「导航/页签滑动」与「页面/窗口淡入」开关控制）；胶囊导航保持原样（切过去自动合并所有独立窗口）。
 - **输入法**：编辑器打开时自动解除 IME，避免中文输入法吞键。
 
 ## 注意

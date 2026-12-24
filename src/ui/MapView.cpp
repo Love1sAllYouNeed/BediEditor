@@ -13,6 +13,7 @@
 #include <mc/world/level/chunk/SubChunk.h>
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstdio>
 #include <unordered_map>
@@ -44,42 +45,82 @@ uint32_t shadeColor(uint32_t c, float shade) {
     return ch(c & 0xFFu) | (ch((c >> 8) & 0xFFu) << 8) | (ch((c >> 16) & 0xFFu) << 16) | (c & 0xFF000000u);
 }
 
-// PS 风格黑白动态选框：黑色粗底框 + 流动的白色虚线段（沿路径按屏幕像素切分）
-void drawMarchingPath(ImDrawList* dl, ImVec2 const* pts, size_t count, bool closed, float time) {
-    if (count < 2) return;
-    std::vector<ImVec2> path(pts, pts + count);
-    if (closed) path.push_back(pts[0]);
-    dl->AddPolyline(path.data(), static_cast<int>(path.size()), IM_COL32(0, 0, 0, 235), 0, 4.0f);
+// PS 风格黑白动态选框（任意直角边界线段）：黑色粗底框 + 流动的白色虚线段。
+// 虚线相位锚定在屏幕坐标上，所以拐角与相邻合并边段之间图案连续，整圈像一条流动的蚂蚁线。
+// bold（0..1）= 选区可移动/正在移动时的加粗与发光程度（悬停时平滑加粗，拖动时带呼吸脉冲）；active = 正在拖动。
+void drawMarchingSegment(ImDrawList* dl, ImVec2 a, ImVec2 b, float time, float bold, bool active) {
+    float const dx  = b.x - a.x;
+    float const dy  = b.y - a.y;
+    if (std::fabs(dx) < 0.5f && std::fabs(dy) < 0.5f) return;
+    bool const  anim  = UiTheme::getInstance().animMarch();
+    float const pulse = (active && anim) ? (0.5f + 0.5f * std::sin(time * 7.0f)) : 0.0f;
+    float const bl    = std::clamp(bold, 0.0f, 1.0f);
+    if (bl > 0.01f) {
+        // 主题色外发光（蓝）：越接近可拖动状态越明显，拖动时轻微呼吸
+        int const glowA = static_cast<int>(std::clamp(70.0f + 85.0f * bl + 35.0f * pulse, 0.0f, 230.0f));
+        dl->AddLine(a, b, IM_COL32(96, 176, 255, glowA), 9.0f + 4.0f * bl + 2.0f * pulse);
+    }
+    dl->AddLine(a, b, IM_COL32(0, 0, 0, 235), 4.0f + 2.6f * bl + (active ? 0.8f + 1.0f * pulse : 0.0f));
     float const dash   = 7.0f;
     float const gap    = 6.0f;
     float const period = dash + gap;
     // 界面动画关闭时选框虚线静止（offset 固定为 0）
-    float const offset = UiTheme::getInstance().animations() ? std::fmod(time * 34.0f, period) : 0.0f;
-    for (size_t i = 0; i + 1 < path.size(); ++i) {
-        ImVec2 const a = path[i];
-        ImVec2 const b = path[i + 1];
-        float const  dx  = b.x - a.x;
-        float const  dy  = b.y - a.y;
-        float const  len = std::sqrt(dx * dx + dy * dy);
-        if (len < 1.0f) continue;
-        float const ux = dx / len, uy = dy / len;
-        for (float t = -offset; t < len; t += period) {
-            float const s0 = std::max(t, 0.0f);
-            float const s1 = std::min(t + dash, len);
-            if (s1 <= s0) continue;
-            dl->AddLine(
-                ImVec2(a.x + ux * s0, a.y + uy * s0),
-                ImVec2(a.x + ux * s1, a.y + uy * s1),
-                IM_COL32(255, 255, 255, 255),
-                2.0f
-            );
-        }
+    float const offset = anim ? std::fmod(time * 34.0f, period) : 0.0f;
+    bool const  horiz  = std::fabs(dx) >= std::fabs(dy);
+    float const lo     = horiz ? std::min(a.x, b.x) : std::min(a.y, b.y);
+    float const hi     = horiz ? std::max(a.x, b.x) : std::max(a.y, b.y);
+    float const fixed  = horiz ? a.y : a.x;
+    float const wWhite = 2.0f + 1.9f * bl + (active ? 0.5f * pulse : 0.0f);
+    for (float s = offset + std::floor((lo - offset) / period) * period; s < hi; s += period) {
+        float const s0 = std::max(s, lo);
+        float const s1 = std::min(s + dash, hi);
+        if (s1 <= s0) continue;
+        if (horiz) dl->AddLine(ImVec2(s0, fixed), ImVec2(s1, fixed), IM_COL32(255, 255, 255, 255), wWhite);
+        else dl->AddLine(ImVec2(fixed, s0), ImVec2(fixed, s1), IM_COL32(255, 255, 255, 255), wWhite);
     }
 }
 
-void drawMarchingRect(ImDrawList* dl, ImVec2 p0, ImVec2 p1, float time) {
-    ImVec2 const pts[4] = {ImVec2(p0.x, p0.y), ImVec2(p1.x, p0.y), ImVec2(p1.x, p1.y), ImVec2(p0.x, p1.y)};
-    drawMarchingPath(dl, pts, 4, true, time);
+// 选区平移：把一组矩形操作整体平移 (dx, dz) 格
+std::vector<SelOp> translatedOps(std::vector<SelOp> const& ops, int dx, int dz) {
+    std::vector<SelOp> out = ops;
+    for (auto& op : out) {
+        op.r.x1 += dx;
+        op.r.x2 += dx;
+        op.r.z1 += dz;
+        op.r.z2 += dz;
+    }
+    return out;
+}
+
+// 鼠标是否落在选区上（Ctrl+Shift/Alt 拖动移动选区用）：区域内部任意格子，或轮廓线 8px 以内
+bool mouseOverSelection(
+    SelRegion const& region,
+    ImVec2           mouse,
+    ImVec2           center,
+    float            zoom,
+    float            centerX,
+    float            centerZ,
+    int              wx,
+    int              wz
+) {
+    if (!region.valid) return false;
+    for (auto const& f : region.fills) {
+        if (wx >= f.x1 && wx <= f.x2 && wz >= f.z1 && wz <= f.z2) return true;
+    }
+    for (auto const& e : region.edges) {
+        ImVec2 const p0(center.x + (static_cast<float>(e.x1) - centerX) * zoom, center.y + (static_cast<float>(e.z1) - centerZ) * zoom);
+        ImVec2 const p1(center.x + (static_cast<float>(e.x2) - centerX) * zoom, center.y + (static_cast<float>(e.z2) - centerZ) * zoom);
+        if (e.z1 == e.z2) {
+            float const lo = std::min(p0.x, p1.x) - 8.0f;
+            float const hi = std::max(p0.x, p1.x) + 8.0f;
+            if (std::fabs(mouse.y - p0.y) <= 8.0f && mouse.x >= lo && mouse.x <= hi) return true;
+        } else {
+            float const lo = std::min(p0.y, p1.y) - 8.0f;
+            float const hi = std::max(p0.y, p1.y) + 8.0f;
+            if (std::fabs(mouse.x - p0.x) <= 8.0f && mouse.y >= lo && mouse.y <= hi) return true;
+        }
+    }
+    return false;
 }
 
 } // namespace
@@ -110,6 +151,14 @@ void MapView::onEnterWorld() {
     mDragPending  = false;
     mRightDown    = false;
     mRightSuppress = false;
+    mDragCtrl     = false;
+    mLastWasDrag  = false;
+    mMoveHover    = false;
+    mMoveActive   = false;
+    mMoveHoverT   = 0.0f;
+    mMoveDx       = 0;
+    mMoveDz       = 0;
+    mMoveBaseOps.clear();
     mSelVersion++;
     mHover        = HoverInfo{};
     mScans        = 0;
@@ -136,6 +185,14 @@ void MapView::onLeaveWorld() {
     mDragPending = false;
     mRightDown   = false;
     mRightSuppress = false;
+    mDragCtrl    = false;
+    mLastWasDrag = false;
+    mMoveHover   = false;
+    mMoveActive  = false;
+    mMoveHoverT  = 0.0f;
+    mMoveDx      = 0;
+    mMoveDz      = 0;
+    mMoveBaseOps.clear();
     mSelVersion++;
     mHover = HoverInfo{};
     mZoomTarget = mZoom;
@@ -631,64 +688,26 @@ std::vector<SelOp> MapView::effectiveOps() const {
 }
 
 void MapView::recomputeSelection() {
-    auto ops = effectiveOps();
-    SelRect bbox;
-    if (!selOpsBBox(ops, bbox)) {
+    // 精确合成当前选区（含正在拖拽的预览）：实际选中区域、紧包围框、格数都由 SelRegion 给出。
+    // 纯矩形加/减合成，无面积上限；减到空区域时 valid=false。
+    SelRegion const region = buildSelRegion(effectiveOps());
+    if (!region.valid) {
         mSel = Selection{};
         return;
     }
-    bool anySub = false;
-    for (auto const& op : ops) {
-        if (!op.add) {
-            anySub = true;
-            break;
-        }
-    }
-    if (anySub) {
-        long long const area = static_cast<long long>(bbox.x2 - bbox.x1 + 1) * (bbox.z2 - bbox.z1 + 1);
-        if (area <= 200000) {
-            bool any = false;
-            for (int z = bbox.z1; z <= bbox.z2 && !any; ++z) {
-                for (int x = bbox.x1; x <= bbox.x2; ++x) {
-                    if (pointInSelOps(ops, x, z)) {
-                        any = true;
-                        break;
-                    }
-                }
-            }
-            if (!any) {
-                mSel = Selection{};
-                return;
-            }
-        }
-    }
     mSel.valid = true;
-    mSel.x1    = bbox.x1;
-    mSel.z1    = bbox.z1;
-    mSel.x2    = bbox.x2;
-    mSel.z2    = bbox.z2;
+    mSel.x1    = region.bbox.x1;
+    mSel.z1    = region.bbox.z1;
+    mSel.x2    = region.bbox.x2;
+    mSel.z2    = region.bbox.z2;
 }
 
 int MapView::selectionBlocks() const {
     if (mSelBlocksCacheVersion == mSelVersion) return mSelBlocksCache;
-    auto   ops = effectiveOps();
-    SelRect bbox;
-    int    result = 0;
-    if (!selOpsBBox(ops, bbox)) {
-        result = 0;
-    } else {
-        long long const area = static_cast<long long>(bbox.x2 - bbox.x1 + 1) * (bbox.z2 - bbox.z1 + 1);
-        if (area > 2000000) {
-            result = -1;
-        } else {
-            int cnt = 0;
-            for (int z = bbox.z1; z <= bbox.z2; ++z) {
-                for (int x = bbox.x1; x <= bbox.x2; ++x) {
-                    if (pointInSelOps(ops, x, z)) ++cnt;
-                }
-            }
-            result = cnt;
-        }
+    SelRegion const region = buildSelRegion(effectiveOps());
+    int             result = 0;
+    if (region.valid) {
+        result = region.count > static_cast<long long>(INT_MAX) ? -1 : static_cast<int>(region.count);
     }
     mSelBlocksCache        = result;
     mSelBlocksCacheVersion = mSelVersion;
@@ -698,14 +717,28 @@ int MapView::selectionBlocks() const {
 void MapView::setSelection(int x1, int z1, int x2, int z2) {
     mSelOps.clear();
     mSelOps.push_back(makeRectOp(normalizeSelRect(x1, z1, x2, z2), true));
-    mDragMode = DragMode::None;
+    mDragMode  = DragMode::None;
+    mDragCtrl  = false;
+    mDragPending = false;
+    mLastWasDrag = false;
+    mMoveHover   = false;
+    mMoveActive  = false;
+    mMoveHoverT  = 0.0f;
+    mMoveBaseOps.clear();
     ++mSelVersion;
     recomputeSelection();
 }
 
 void MapView::clearSelection() {
     mSelOps.clear();
-    mDragMode = DragMode::None;
+    mDragMode  = DragMode::None;
+    mDragCtrl  = false;
+    mDragPending = false;
+    mLastWasDrag = false;
+    mMoveHover   = false;
+    mMoveActive  = false;
+    mMoveHoverT  = 0.0f;
+    mMoveBaseOps.clear();
     ++mSelVersion;
     recomputeSelection();
 }
@@ -721,17 +754,21 @@ void MapView::commitDrag() {
         mSelOps.push_back(makeRectOp(mDragRect, false));
     }
     mDragMode = DragMode::None;
+    mDragCtrl = false;
     ++mSelVersion;
     recomputeSelection();
+    SelRegion const region = buildSelRegion(mSelOps);
     diag::log(
-        "MapView: selection ops=%zu (+%d/-%d) rect=(%d,%d)-(%d,%d)",
+        "MapView: selection ops=%zu (+%d/-%d) rect=(%d,%d)-(%d,%d) -> %s count=%lld",
         mSelOps.size(),
         [&] { int n = 0; for (auto const& o : mSelOps) n += o.add ? 1 : 0; return n; }(),
         [&] { int n = 0; for (auto const& o : mSelOps) n += o.add ? 0 : 1; return n; }(),
         mDragRect.x1,
         mDragRect.z1,
         mDragRect.x2,
-        mDragRect.z2
+        mDragRect.z2,
+        region.valid ? "valid" : "empty",
+        region.count
     );
 }
 
@@ -783,10 +820,16 @@ void MapView::drawCanvas(ImVec2 rectMin, ImVec2 rectMax, bool hovered) {
         }
     }
 
-    // 左键拖拽平移地图（左键被 InvisibleButton 捕获，不会拖动窗口）
-    if (mHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) mPanning = true;
+    // 平移 / 选取按钮：设置「地图左右键互换」开启时互换（仅地图内）
+    bool const        swapButtons = UiTheme::getInstance().settings().swapMapButtons;
+    int const         panBtn      = swapButtons ? ImGuiMouseButton_Right : ImGuiMouseButton_Left;
+    int const         selBtn      = swapButtons ? ImGuiMouseButton_Left : ImGuiMouseButton_Right;
+    char const* const selBtnName  = swapButtons ? "左键" : "右键";
+
+    // 平移键拖拽平移地图（平移键被 InvisibleButton 捕获，不会拖动窗口）
+    if (mHovered && ImGui::IsMouseClicked(panBtn)) mPanning = true;
     if (mPanning) {
-        if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        if (ImGui::IsMouseDown(panBtn)) {
             ImVec2 const d = ImGui::GetIO().MouseDelta;
             if (d.x != 0.0f || d.y != 0.0f) {
                 mCenterX -= d.x / mZoom;
@@ -816,44 +859,114 @@ void MapView::drawCanvas(ImVec2 rectMin, ImVec2 rectMax, bool hovered) {
     int const     mwx   = static_cast<int>(std::floor(mCenterX + (mouse.x - center.x) / zoom));
     int const     mwz   = static_cast<int>(std::floor(mCenterZ + (mouse.y - center.y) / zoom));
 
-    // 右键操作（PS 风格矩形选框）：点选方块 / 双击选整区块 / Ctrl+右键多点 / 拖动框选（新建/加选/减选）
+    // 选择键操作（PS 风格矩形选框）：点选方块 / 双击选整区块 / 拖动框选（新建/加选/减选）/
+    // Ctrl+选择键单击 = 多点选 / Ctrl+选择键拖动 = 加选框 / Ctrl+Alt+选择键拖动 = 减选框
+    // Ctrl+Shift 或 Ctrl+Alt + 选择键按住选区拖动 = 整体平移选区（不改变形状；悬停/拖动时边框加粗发光并有动画）
     {
         auto const& io   = ImGui::GetIO();
-        bool const  down = ImGui::IsMouseDown(ImGuiMouseButton_Right);
+        bool const  down = ImGui::IsMouseDown(selBtn);
         auto        modeToDrag = [](SelMode m) {
             return m == SelMode::Add ? DragMode::Add : (m == SelMode::Subtract ? DragMode::Subtract : DragMode::Replace);
         };
+        bool const ctrlMoveMod = io.KeyCtrl && (io.KeyShift || io.KeyAlt);
+
+        // 选区平移：按住 Ctrl+Shift/Alt 且鼠标在选区（内部或轮廓 8px 内）→ 加粗发光提示
+        SelRegion hitRegion;
+        bool      hitRegionValid = false;
+        bool      overSel        = false;
+        if (ctrlMoveMod && mHovered && !mMoveActive && !mRightDown && mDragMode == DragMode::None && !mSelOps.empty()) {
+            hitRegion      = buildSelRegion(mSelOps);
+            hitRegionValid = hitRegion.valid;
+            if (hitRegionValid) overSel = mouseOverSelection(hitRegion, mouse, center, zoom, mCenterX, mCenterZ, mwx, mwz);
+        }
+        mMoveHover = overSel;
+        float const targetT = (mMoveHover || mMoveActive) ? 1.0f : 0.0f;
+        if (!UiTheme::getInstance().animMarch()) {
+            mMoveHoverT = targetT;
+        } else {
+            float const k = 1.0f - std::exp(-UiTheme::getInstance().dt() * 16.0f);
+            mMoveHoverT += (targetT - mMoveHoverT) * k;
+            if (std::fabs(targetT - mMoveHoverT) < 0.01f) mMoveHoverT = targetT;
+        }
 
         if (!down) {
-            // 松手：结束本次右键交互
-            if (mDragMode != DragMode::None) {
+            // 松手：结束本次选择键交互
+            if (mMoveActive) {
+                // 提交选区平移（拖动过程中 mSelOps 已按整格偏移实时更新）
+                mMoveActive    = false;
+                mRightDown     = false;
+                mDragPending   = false;
+                mRightSuppress = false;
+                mDragCtrl      = false;
+                mLastWasDrag   = true;
+                SelRegion const region = buildSelRegion(mSelOps);
+                diag::log(
+                    "MapView: selection moved dx=%+d dz=%+d ops=%zu rect=(%d,%d)-(%d,%d) -> %s count=%lld",
+                    mMoveDx,
+                    mMoveDz,
+                    mSelOps.size(),
+                    region.valid ? region.bbox.x1 : 0,
+                    region.valid ? region.bbox.z1 : 0,
+                    region.valid ? region.bbox.x2 : 0,
+                    region.valid ? region.bbox.z2 : 0,
+                    region.valid ? "valid" : "empty",
+                    region.count
+                );
+                mMoveDx     = 0;
+                mMoveDz     = 0;
+                mMoveBaseOps.clear();
+            } else if (mDragMode != DragMode::None) {
                 commitDrag();
+                mLastWasDrag = true;
             } else if (mDragPending && !mRightSuppress) {
-                pickBlockAt(mwx, mwz); // 未拖动 → 点击选方块
+                if (mDragCtrl) toggleMultiAt(mwx, mwz); // Ctrl+选择键单击 → 多点选择（HSA 批量刷新点）
+                else pickBlockAt(mwx, mwz);             // 未拖动 → 点击选方块
+                mLastWasDrag = false;
             }
             mDragPending   = false;
             mRightSuppress = false;
             mRightDown     = false;
-        } else if (mHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+            mDragCtrl      = false;
+        } else if (mHovered && ImGui::IsMouseClicked(selBtn)) {
             // 刚按下
             mRightDown     = true;
             mRightDownPos  = mouse;
             mDragPending   = false;
             mRightSuppress = false;
-            if (io.KeyCtrl) {
-                // Ctrl+右键：多点选择（HSA 批量刷新点）
-                toggleMultiAt(mwx, mwz);
-                mRightSuppress = true;
-            } else if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Right)) {
-                // 双击右键：快速选中整个区块
+            mDragCtrl      = io.KeyCtrl;
+            if (ctrlMoveMod && hitRegionValid && overSel) {
+                // Ctrl+Shift / Ctrl+Alt + 选择键按住选区 → 整体移动选区（不改变形状）
+                mMoveActive     = true;
+                mMoveBaseOps    = mSelOps;
+                mMovePressMouse = mouse;
+                mMoveDx         = 0;
+                mMoveDz         = 0;
+                mDragCtrl       = false;
+                mRightSuppress  = true;
+            } else if (!io.KeyCtrl && !mLastWasDrag && ImGui::GetMouseClickedCount(selBtn) >= 2) {
+                // 双击选择键（不按 Ctrl、且上一次不是框选/移动）：快速选中整个区块
                 pickBlockAt(mwx, mwz);
                 selectChunkAt(mwx, mwz);
                 mRightSuppress = true;
+                mDragCtrl      = false;
+                mLastWasDrag   = false;
             } else {
+                // 先挂起：未拖动 → 点击；移动超过 4px → 拖动框选
                 mDragPending = true;
                 mDragX0      = mwx;
                 mDragZ0      = mwz;
                 mDragRect    = normalizeSelRect(mwx, mwz, mwx, mwz);
+            }
+        } else if (mMoveActive) {
+            // 按住拖动选区：按整格平移（不改变形状），实时重建选区
+            int const dx = static_cast<int>(std::lround((mouse.x - mMovePressMouse.x) / zoom));
+            int const dz = static_cast<int>(std::lround((mouse.y - mMovePressMouse.y) / zoom));
+            if (dx != mMoveDx || dz != mMoveDz) {
+                mMoveDx = dx;
+                mMoveDz = dz;
+                mSelOps = translatedOps(mMoveBaseOps, dx, dz);
+                ++mSelVersion;
+                recomputeSelection();
             }
         } else if (mRightDown && !mRightSuppress) {
             // 按住：移动超过 4px → 开始拖动框选
@@ -862,8 +975,14 @@ void MapView::drawCanvas(ImVec2 rectMin, ImVec2 rectMax, bool hovered) {
                 float const dy = mouse.y - mRightDownPos.y;
                 if (dx * dx + dy * dy > 16.0f) {
                     mDragPending = false;
-                    mDragOp      = io.KeyShift ? DragMode::Add : (io.KeyAlt ? DragMode::Subtract : modeToDrag(mSelMode));
-                    mDragMode    = mDragOp;
+                    if (mDragCtrl) {
+                        // Ctrl+选择键拖动：加选框（独立于当前模式）；同时按住 Alt = 减选框
+                        // （Ctrl+Shift / Ctrl+Alt 按在选区上时由上面的「移动选区」接管）
+                        mDragOp = io.KeyAlt ? DragMode::Subtract : DragMode::Add;
+                    } else {
+                        mDragOp = io.KeyShift ? DragMode::Add : (io.KeyAlt ? DragMode::Subtract : modeToDrag(mSelMode));
+                    }
+                    mDragMode = mDragOp;
                     ++mSelVersion;
                     recomputeSelection();
                 }
@@ -963,32 +1082,71 @@ void MapView::drawCanvas(ImVec2 rectMin, ImVec2 rectMax, bool hovered) {
         }
     }
 
-    // 选区：松手后只显示最终选区框（PS 风格黑白流动虚线，加粗）；拖动中显示彩色预览
-    float const nowTime = static_cast<float>(ImGui::GetTime());
-    auto        drawCommittedSelection = [&]() {
-        SelRect bb;
-        if (!mSelOps.empty() && selOpsBBox(mSelOps, bb)) {
-            ImVec2 p0 = project(static_cast<float>(bb.x1), static_cast<float>(bb.z1), center, zoom);
-            ImVec2 p1 = project(static_cast<float>(bb.x2 + 1), static_cast<float>(bb.z2 + 1), center, zoom);
-            dl->AddRectFilled(p0, p1, IM_COL32(255, 255, 255, 14));
-            drawMarchingRect(dl, p0, p1, nowTime);
+    // 选区：按矩形加/减运算实时合成精确区域（可带洞/任意直角多边形）——
+    // 选中区域高亮填充，沿真实轮廓（外轮廓 + 洞）画 PS 风格黑白流动虚线；拖动中实时显示合成结果
+    float const      nowTime = static_cast<float>(ImGui::GetTime());
+    float const      selBold    = std::clamp(mMoveHoverT, 0.0f, 1.0f); // 选区可移动/拖动中 → 边框加粗发光
+    bool const       selMoving  = mMoveActive;
+    SelRegion const  region  = buildSelRegion(effectiveOps());
+    if (region.valid) {
+        int const fillA = static_cast<int>(58.0f + 28.0f * selBold);
+        for (auto const& r : region.fills) {
+            ImVec2 p0 = project(static_cast<float>(r.x1), static_cast<float>(r.z1), center, zoom);
+            ImVec2 p1 = project(static_cast<float>(r.x2 + 1), static_cast<float>(r.z2 + 1), center, zoom);
+            if (p1.x < rectMin.x || p0.x > rectMax.x || p1.y < rectMin.y || p0.y > rectMax.y) continue;
+            dl->AddRectFilled(p0, p1, IM_COL32(96, 176, 255, fillA));
         }
-    };
-    if (mDragMode == DragMode::None) {
-        drawCommittedSelection();
-    } else {
-        // 拖拽中：加选 / 减选时保留已提交选区（流动虚线），替换时只显示预览
-        if (mDragOp != DragMode::Replace) drawCommittedSelection();
-        // 正在拖拽的预览：蓝色 = 新建 / 加选，红色 = 减选
+        for (auto const& e : region.edges) {
+            ImVec2 p0 = project(static_cast<float>(e.x1), static_cast<float>(e.z1), center, zoom);
+            ImVec2 p1 = project(static_cast<float>(e.x2), static_cast<float>(e.z2), center, zoom);
+            // 与画布求交后再画：超大选区在屏幕外的边不逐段生成虚线
+            if (e.z1 == e.z2) {
+                float const y = p0.y;
+                if (y < rectMin.y - 8.0f || y > rectMax.y + 8.0f) continue;
+                float const x0 = std::max(std::min(p0.x, p1.x), rectMin.x - 8.0f);
+                float const x1 = std::min(std::max(p0.x, p1.x), rectMax.x + 8.0f);
+                if (x1 - x0 < 0.5f) continue;
+                drawMarchingSegment(dl, ImVec2(x0, y), ImVec2(x1, y), nowTime, selBold, selMoving);
+            } else {
+                float const x = p0.x;
+                if (x < rectMin.x - 8.0f || x > rectMax.x + 8.0f) continue;
+                float const y0 = std::max(std::min(p0.y, p1.y), rectMin.y - 8.0f);
+                float const y1 = std::min(std::max(p0.y, p1.y), rectMax.y + 8.0f);
+                if (y1 - y0 < 0.5f) continue;
+                drawMarchingSegment(dl, ImVec2(x, y0), ImVec2(x, y1), nowTime, selBold, selMoving);
+            }
+        }
+    }
+    // 拖拽中的矩形选框：蓝色 = 新建 / 加选，红色 = 减选（结果区域已在上方实时合成显示）
+    if (mDragMode != DragMode::None) {
         ImVec2 p0 = project(static_cast<float>(mDragRect.x1), static_cast<float>(mDragRect.z1), center, zoom);
         ImVec2 p1 = project(static_cast<float>(mDragRect.x2 + 1), static_cast<float>(mDragRect.z2 + 1), center, zoom);
         if (mDragOp == DragMode::Subtract) {
-            dl->AddRectFilled(p0, p1, IM_COL32(255, 80, 80, 90));
+            dl->AddRectFilled(p0, p1, IM_COL32(255, 80, 80, 58));
             dl->AddRect(p0, p1, IM_COL32(255, 130, 130, 255), 0.0f, 0, 2.5f);
         } else {
-            dl->AddRectFilled(p0, p1, IM_COL32(90, 160, 255, 80));
+            dl->AddRectFilled(p0, p1, IM_COL32(90, 160, 255, 38));
             dl->AddRect(p0, p1, IM_COL32(160, 210, 255, 255), 0.0f, 0, 2.5f);
         }
+    }
+
+    // 选区平移提示：悬停可拖动时显示操作提示；拖动中显示整格偏移
+    if (mHovered && (mMoveActive || mMoveHover)) {
+        char buf[128];
+        if (mMoveActive) {
+            std::snprintf(buf, sizeof(buf), "移动选区  Δx=%+d  Δz=%+d（松开确定）", mMoveDx, mMoveDz);
+        } else {
+            std::snprintf(buf, sizeof(buf), "按住%s拖动可移动选区（Ctrl+Shift / Ctrl+Alt）", selBtnName);
+        }
+        ImVec2 const ts = ImGui::CalcTextSize(buf);
+        ImVec2       p(mouse.x + 16.0f, mouse.y + 18.0f);
+        p.x = std::clamp(p.x, rectMin.x + 6.0f, std::max(rectMin.x + 6.0f, rectMax.x - ts.x - 20.0f));
+        p.y = std::clamp(p.y, rectMin.y + 6.0f, std::max(rectMin.y + 6.0f, rectMax.y - ts.y - 16.0f));
+        ImVec2 const q0(p.x - 7.0f, p.y - 4.0f);
+        ImVec2 const q1(p.x + ts.x + 7.0f, p.y + ts.y + 4.0f);
+        dl->AddRectFilled(q0, q1, IM_COL32(10, 12, 18, 228), 5.0f);
+        dl->AddRect(q0, q1, IM_COL32(96, 176, 255, static_cast<int>(110.0f + 110.0f * selBold)), 5.0f, 0, 1.4f);
+        dl->AddText(p, IM_COL32(236, 238, 244, 255), buf);
     }
 
     // 选中方块高亮
