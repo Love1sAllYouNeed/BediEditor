@@ -6,7 +6,7 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 功能对齐 BedrockMap：地图、群系编辑、HSA（结构刷怪点）、区块复制粘贴、结构导出/导入、
 方块实体 / 实体 / 玩家 NBT 编辑；界面设置（深/浅色、主题色、字号、不透明度、动画、导航栏、页面描述、提示框、布局）。
 
-- **本分支**：`mc-1.26.51`（根目录布局；26.60 主线在 [`main`](https://github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/tree/main) 分支）
+- **本分支**：`mc-1.26.51`（根目录布局；26.60 主线在 [`main`](https://github.com/Love1sAllYouNeed/BediEditor/tree/main) 分支）
 - **兼容版本**：Minecraft **1.26.51.x** + LeviLamina Client **26.51.9**
   （对应发布包 `BediEditor-v1.4.0-mc1.26.51-ll26.51.9.zip`，与 26.60 构建在同一个 Release）
 - 本版 DLL SHA-256：`A658CB2662C75E6842B184C36803905B3B1A7B27BB1AA72EBB054957B1D8E942`
@@ -18,6 +18,7 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 ### LeviLauncher / LeviMC 或 lip（推荐）
 
 - **LeviLauncher**：资源中心 → **LeviMC** → 搜索 `BediEditor` → 选择实例安装。默认变体为 1.26.60 构建；**1.26.51 实例请在模组页面把变体切到 `26_51`**。
+- 仓库账号已由 `damnminecraftxyzxyzxyz-ship-it` 改名为 `Love1sAllYouNeed`（旧链接重定向）；lip 包 ID / 资源页地址沿用旧用户名以保持稳定。
 - **lip**：`lip install github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor`（默认 1.26.60）或 `lip install github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor#26_51`（1.26.51）。
 - 资源页：<https://levimc.org/zh-Hans/mods/github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/>（包文件为仓库根 `lip.toml`，两个变体分别对应 1.26.60 与 1.26.51 构建）。
 
@@ -31,8 +32,8 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 
 - **地图**：2D 俯视地表图，已加载区块（半径 12 区块）自动扫描；地表色 = 方块顶面贴图平均色 × 群系染色 + 高度阴影；
   玻璃/屏障等透视方块会看到下层；区块/坐标/群系着色/网格开关；**左键拖动平移、滚轮缩放**；
-  **右键点选方块、右键双击选整区块、右键拖动框选（PS 风格：新建/加选/减选，Shift 加选、Alt 减选）、Ctrl+右键多点选**；
-  方块变化实时刷新；悬停显示坐标/群系/方块名。
+  **右键点选方块、右键双击选整区块、右键拖动框选（PS 风格：新建/加选/减选，Shift 加选、Alt 减选）、Ctrl+右键拖动加选框（+Alt 减选框）、Ctrl+右键单击多点选**；
+  选区由矩形加 / 减按顺序合成，可拼出任意直角多边形 / 带洞区域（选中区域高亮 + 沿真实轮廓的流动虚线，减选实时挖掉）；方块变化实时刷新；悬停显示坐标/群系/方块名。
 - **群系**：地图选方块读取群系；选目标群系后把选区覆盖列的整列群系改为目标群系
   （已加载区块 `_setBiome` + 存盘；未加载区块直接改写 LevelDB Data3D/Data2D）；支持「同时修改未加载区块」。
   **写后需退出重进（或重载区块）生效**，编辑器顶部显示提示。
