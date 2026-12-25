@@ -100,7 +100,8 @@ void       requestBiomeProbe(int x, int y, int z, int dim);
 BiomeProbe biomeProbe();
 
 // 群系填充：按选区（加/减矩形）把覆盖的列（整列所有 Y）改为 biomeId。
-// 已加载区块：游戏内存修改（LevelChunk::_setBiome）+ saveLiveChunk 存盘；
+// 已加载区块：游戏内存修改（LevelChunk::_setBiome）+ 写回 LevelDB 的 Data3D / Data2D 并回读校验
+//   （saveLiveChunk 实测不落盘群系，已改为直接写回 + 置脏标记让退出时整块重存）；
 // 未加载区块（includeUnloaded=true）：直接改写 LevelDB 的 Data3D / Data2D 群系数据。
 void requestBiomeFill(std::vector<SelOp> const& ops, int biomeId, int dim, bool includeUnloaded);
 

@@ -152,6 +152,8 @@ void MapView::onEnterWorld() {
     mRightDown    = false;
     mRightSuppress = false;
     mDragCtrl     = false;
+    mMultiDrag    = false;
+    mMultiDragAdded = 0;
     mLastWasDrag  = false;
     mMoveHover    = false;
     mMoveActive   = false;
@@ -186,6 +188,8 @@ void MapView::onLeaveWorld() {
     mRightDown   = false;
     mRightSuppress = false;
     mDragCtrl    = false;
+    mMultiDrag   = false;
+    mMultiDragAdded = 0;
     mLastWasDrag = false;
     mMoveHover   = false;
     mMoveActive  = false;
@@ -632,6 +636,34 @@ void MapView::toggleMultiAt(int wx, int wz) {
     mMulti.push_back(MultiPick{wx, h, wz});
 }
 
+void MapView::clearMulti() {
+    int const n = static_cast<int>(mMulti.size());
+    mMulti.clear();
+    mMultiDrag      = false;
+    mMultiDragAdded = 0;
+    if (n > 0) diag::log("MapView: multi pick cleared %d -> total=0", n);
+}
+
+bool MapView::addMultiAt(int wx, int wz) {
+    int  cx = wx >> 4, cz = wz >> 4;
+    int  h    = 0;
+    bool have = false;
+    {
+        std::lock_guard<std::mutex> lock(mCacheMutex);
+        auto it = mChunks.find(chunkKey(cx, cz, world().dimId));
+        if (it != mChunks.end() && it->second.present) {
+            h    = it->second.heights[(wz & 15) * 16 + (wx & 15)];
+            have = true;
+        }
+    }
+    if (!have) return false;
+    for (auto const& mp : mMulti) {
+        if (mp.x == wx && mp.z == wz) return false;
+    }
+    mMulti.push_back(MultiPick{wx, h, wz});
+    return true;
+}
+
 void MapView::selectChunkAt(int wx, int wz) {
     int cx = wx >> 4, cz = wz >> 4;
     setSelection(cx * 16, cz * 16, cx * 16 + 15, cz * 16 + 15);
@@ -860,7 +892,8 @@ void MapView::drawCanvas(ImVec2 rectMin, ImVec2 rectMax, bool hovered) {
     int const     mwz   = static_cast<int>(std::floor(mCenterZ + (mouse.y - center.y) / zoom));
 
     // 选择键操作（PS 风格矩形选框）：点选方块 / 双击选整区块 / 拖动框选（新建/加选/减选）/
-    // Ctrl+选择键单击 = 多点选 / Ctrl+选择键拖动 = 加选框 / Ctrl+Alt+选择键拖动 = 减选框
+    // Ctrl+选择键单击 = 多点选（切换）/ Ctrl+选择键拖动 = 连续多选方块（沿路径添加橙色点，不再加选框）
+    // Ctrl+Shift/Alt+选择键拖动（未按在选区上）= 加选框 / 减选框
     // Ctrl+Shift 或 Ctrl+Alt + 选择键按住选区拖动 = 整体平移选区（不改变形状；悬停/拖动时边框加粗发光并有动画）
     {
         auto const& io   = ImGui::GetIO();
@@ -869,6 +902,26 @@ void MapView::drawCanvas(ImVec2 rectMin, ImVec2 rectMax, bool hovered) {
             return m == SelMode::Add ? DragMode::Add : (m == SelMode::Subtract ? DragMode::Subtract : DragMode::Replace);
         };
         bool const ctrlMoveMod = io.KeyCtrl && (io.KeyShift || io.KeyAlt);
+
+        // Ctrl+选择键拖动连续多选：沿两格之间的直线（Bresenham）把经过的方块加入 mMulti（仅添加，不取消已有点）
+        auto addMultiLine = [&](int x0, int z0, int x1, int z1) {
+            int const dx = std::abs(x1 - x0), dz = std::abs(z1 - z0);
+            int const sx = x0 < x1 ? 1 : -1, sz = z0 < z1 ? 1 : -1;
+            int       err = dx - dz;
+            for (;;) {
+                if (addMultiAt(x0, z0)) ++mMultiDragAdded;
+                if (x0 == x1 && z0 == z1) break;
+                int const e2 = err * 2;
+                if (e2 > -dz) {
+                    err -= dz;
+                    x0 += sx;
+                }
+                if (e2 < dx) {
+                    err += dx;
+                    z0 += sz;
+                }
+            }
+        };
 
         // 选区平移：按住 Ctrl+Shift/Alt 且鼠标在选区（内部或轮廓 8px 内）→ 加粗发光提示
         SelRegion hitRegion;
@@ -918,15 +971,20 @@ void MapView::drawCanvas(ImVec2 rectMin, ImVec2 rectMax, bool hovered) {
             } else if (mDragMode != DragMode::None) {
                 commitDrag();
                 mLastWasDrag = true;
+            } else if (mMultiDrag) {
+                // Ctrl+选择键拖动多选结束：保留已添加的橙色点（单击已有点仍可取消）
+                mLastWasDrag = true;
+                diag::log("MapView: multi pick drag added %d -> total=%zu", mMultiDragAdded, mMulti.size());
             } else if (mDragPending && !mRightSuppress) {
                 if (mDragCtrl) toggleMultiAt(mwx, mwz); // Ctrl+选择键单击 → 多点选择（HSA 批量刷新点）
                 else pickBlockAt(mwx, mwz);             // 未拖动 → 点击选方块
                 mLastWasDrag = false;
             }
-            mDragPending   = false;
-            mRightSuppress = false;
-            mRightDown     = false;
-            mDragCtrl      = false;
+            mDragPending    = false;
+            mRightSuppress  = false;
+            mRightDown      = false;
+            mDragCtrl       = false;
+            mMultiDrag      = false;
         } else if (mHovered && ImGui::IsMouseClicked(selBtn)) {
             // 刚按下
             mRightDown     = true;
@@ -975,17 +1033,32 @@ void MapView::drawCanvas(ImVec2 rectMin, ImVec2 rectMax, bool hovered) {
                 float const dy = mouse.y - mRightDownPos.y;
                 if (dx * dx + dy * dy > 16.0f) {
                     mDragPending = false;
-                    if (mDragCtrl) {
-                        // Ctrl+选择键拖动：加选框（独立于当前模式）；同时按住 Alt = 减选框
-                        // （Ctrl+Shift / Ctrl+Alt 按在选区上时由上面的「移动选区」接管）
-                        mDragOp = io.KeyAlt ? DragMode::Subtract : DragMode::Add;
+                    if (mDragCtrl && !io.KeyShift && !io.KeyAlt) {
+                        // Ctrl+选择键拖动 = 连续多选方块（橙色点），不做加选框
+                        mMultiDrag      = true;
+                        mMultiDragLastX = mDragX0;
+                        mMultiDragLastZ = mDragZ0;
+                        mMultiDragAdded = 0;
+                        mLastWasDrag    = true;
                     } else {
-                        mDragOp = io.KeyShift ? DragMode::Add : (io.KeyAlt ? DragMode::Subtract : modeToDrag(mSelMode));
+                        if (mDragCtrl) {
+                            // Ctrl+Shift/Alt+选择键拖动（未按在选区上）：仍作为加选框 / 减选框兜底
+                            // （Ctrl+Shift/Alt 按在选区上时由上面的「移动选区」接管）
+                            mDragOp = io.KeyAlt ? DragMode::Subtract : DragMode::Add;
+                        } else {
+                            mDragOp = io.KeyShift ? DragMode::Add : (io.KeyAlt ? DragMode::Subtract : modeToDrag(mSelMode));
+                        }
+                        mDragMode = mDragOp;
+                        ++mSelVersion;
+                        recomputeSelection();
                     }
-                    mDragMode = mDragOp;
-                    ++mSelVersion;
-                    recomputeSelection();
                 }
+            }
+            if (mMultiDrag) {
+                // 拖动中：把从上次所在格到当前格之间的路径全部加入多选（快速拖动也不漏格）
+                addMultiLine(mMultiDragLastX, mMultiDragLastZ, mwx, mwz);
+                mMultiDragLastX = mwx;
+                mMultiDragLastZ = mwz;
             }
             if (mDragMode != DragMode::None) {
                 mDragRect = normalizeSelRect(mDragX0, mDragZ0, mwx, mwz);
@@ -1128,6 +1201,21 @@ void MapView::drawCanvas(ImVec2 rectMin, ImVec2 rectMax, bool hovered) {
             dl->AddRectFilled(p0, p1, IM_COL32(90, 160, 255, 38));
             dl->AddRect(p0, p1, IM_COL32(160, 210, 255, 255), 0.0f, 0, 2.5f);
         }
+    }
+
+    // 多选拖动提示：显示本次已添加的点数（橙色，与多点标记同色）
+    if (mHovered && mMultiDrag) {
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "多选方块：本次已添加 %d 个点（松开结束；单击已有点可取消）", mMultiDragAdded);
+        ImVec2 const ts = ImGui::CalcTextSize(buf);
+        ImVec2       p(mouse.x + 16.0f, mouse.y + 18.0f);
+        p.x = std::clamp(p.x, rectMin.x + 6.0f, std::max(rectMin.x + 6.0f, rectMax.x - ts.x - 20.0f));
+        p.y = std::clamp(p.y, rectMin.y + 6.0f, std::max(rectMin.y + 6.0f, rectMax.y - ts.y - 16.0f));
+        ImVec2 const q0(p.x - 7.0f, p.y - 4.0f);
+        ImVec2 const q1(p.x + ts.x + 7.0f, p.y + ts.y + 4.0f);
+        dl->AddRectFilled(q0, q1, IM_COL32(26, 18, 8, 232), 5.0f);
+        dl->AddRect(q0, q1, IM_COL32(255, 180, 80, 220), 5.0f, 0, 1.4f);
+        dl->AddText(p, IM_COL32(255, 236, 200, 255), buf);
     }
 
     // 选区平移提示：悬停可拖动时显示操作提示；拖动中显示整格偏移

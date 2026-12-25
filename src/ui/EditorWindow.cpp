@@ -63,13 +63,34 @@ void EditorWindow::draw() {
     }
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, openA);
 
-    ImGui::SetNextWindowSize(ImVec2(820, 600), ImGuiCond_FirstUseEver);
-    bool visible = ImGui::Begin("BediEditor - 世界编辑器", &mOpen, ImGuiWindowFlags_MenuBar);
+    // 主窗口位置/大小：从 ui.json 恢复（钳制在当前视口内，避免换分辨率后窗口跑到屏幕外）；首次/未保存时用默认 820×600
+    {
+        UiTheme& winTheme = UiTheme::getInstance();
+        auto&    ws       = winTheme.settings();
+        if (ws.winGeomSet) {
+            ImVec2 const vpPos  = ImGui::GetMainViewport()->WorkPos;
+            ImVec2 const vpSize = ImGui::GetMainViewport()->WorkSize;
+            float const  w      = std::clamp(ws.winW, 520.0f, std::max(520.0f, vpSize.x - 20.0f));
+            float const  h      = std::clamp(ws.winH, 380.0f, std::max(380.0f, vpSize.y - 20.0f));
+            float const  x      = std::clamp(ws.winX, vpPos.x - w + 160.0f, vpPos.x + std::max(0.0f, vpSize.x - 160.0f));
+            float const  y      = std::clamp(ws.winY, vpPos.y, vpPos.y + std::max(0.0f, vpSize.y - 80.0f));
+            ImGui::SetNextWindowPos(ImVec2(x, y), ImGuiCond_FirstUseEver);
+            ImGui::SetNextWindowSize(ImVec2(w, h), ImGuiCond_FirstUseEver);
+        } else {
+            ImGui::SetNextWindowSize(ImVec2(820, 600), ImGuiCond_FirstUseEver);
+        }
+    }
+    bool   visible    = ImGui::Begin("BediEditor - 世界编辑器", &mOpen, ImGuiWindowFlags_MenuBar);
+    ImVec2 winGeomPos{}, winGeomSize{};
+    if (visible) {
+        winGeomPos  = ImGui::GetWindowPos();
+        winGeomSize = ImGui::GetWindowSize();
+    }
 
     // 主窗口不可见（折叠）时跳过本帧主窗口内容；独立页签窗口仍在下面继续绘制
     if (visible) {
         if (ImGui::BeginMenuBar()) {
-            ImGui::TextUnformatted("BediEditor 1.5.0");
+            ImGui::TextUnformatted("BediEditor 1.5.1");
             ImGui::EndMenuBar();
         }
 
@@ -101,6 +122,25 @@ void EditorWindow::draw() {
 
     ImGui::End();
     ImGui::PopStyleVar();
+
+    // 主窗口位置/大小持久化：拖动/缩放后写入 ui.json（UiTheme::commit 带 600ms 防抖；关闭游戏时 flush 落盘）
+    if (visible && winGeomSize.x > 100.0f && winGeomSize.y > 100.0f) {
+        UiTheme& geomTheme = UiTheme::getInstance();
+        auto&    gs        = geomTheme.settings();
+        bool const changed = !gs.winGeomSet
+                          || std::fabs(gs.winX - winGeomPos.x) > 0.5f
+                          || std::fabs(gs.winY - winGeomPos.y) > 0.5f
+                          || std::fabs(gs.winW - winGeomSize.x) > 0.5f
+                          || std::fabs(gs.winH - winGeomSize.y) > 0.5f;
+        if (changed) {
+            gs.winGeomSet = true;
+            gs.winX       = winGeomPos.x;
+            gs.winY       = winGeomPos.y;
+            gs.winW       = winGeomSize.x;
+            gs.winH       = winGeomSize.y;
+            geomTheme.commit();
+        }
+    }
 
     // 独立页签窗口 + 前景层（拖动幽灵 / 合并收窗动画 / 提示）。主窗口折叠时独立窗口仍显示。
     {
@@ -466,6 +506,21 @@ void EditorWindow::drawMapTab() {
     ImGui::SameLine();
     if (ImGui::Button("清除选区")) map.clearSelection();
     ImGui::SameLine();
+    {
+        int const multiN = map.multiCount();
+        if (multiN > 0) {
+            char lbl[40];
+            std::snprintf(lbl, sizeof(lbl), "清除多选 (%d)", multiN);
+            if (ImGui::Button(lbl)) map.clearMulti();
+            hints::tipLast("一键清除地图上全部橙色多选方块（Ctrl+右键单击切换 / Ctrl+右键拖动连续多选；用于批量加 HSA 刷怪点）");
+        } else {
+            ImGui::BeginDisabled();
+            ImGui::Button("清除多选");
+            ImGui::EndDisabled();
+            hints::tipLast("当前没有多选方块：在地图上 Ctrl+右键单击切换、Ctrl+右键拖动连续添加（橙色点），再点此按钮一键清除");
+        }
+    }
+    ImGui::SameLine();
     ImGui::Text("缩放: %.1f px/方块", map.zoom());
 
     // 显示开关 + 选区模式 + 操作提示
@@ -496,23 +551,23 @@ void EditorWindow::drawMapTab() {
             std::snprintf(
                 hint,
                 sizeof(hint),
-                "%s拖动框选（Shift 加选 / Alt 减选）· Ctrl+%s拖动加选框 · %s点选/双击选整区块/Ctrl+%s单击多点 · "
+                "%s拖动框选（Shift 加选 / Alt 减选）· Ctrl+%s拖动多选方块（橙色点）· %s点选/双击选整区块/Ctrl+%s单击多点 · "
                 "Ctrl+Shift/Alt+%s按住选区拖动移动选区 · %s拖动平移 · 滚轮缩放",
                 selBtn, selBtn, selBtn, selBtn, selBtn, panBtn
             );
             ImGui::TextDisabled("%s", hint);
         } else {
             ImGui::SameLine();
-            char hint[520];
+            char hint[768];
             std::snprintf(
                 hint,
                 sizeof(hint),
                 "鼠标：%s拖动平移；滚轮以鼠标为中心缩放；%s点选方块；%s双击选整区块；"
                 "%s拖动框选（新建/加选/减选，Shift 临时加选 / Alt 临时减选）；"
-                "Ctrl+%s拖动加选框（同时按住 Alt = 减选框）；Ctrl+%s单击多点选择；"
+                "Ctrl+%s单击切换多点 / Ctrl+%s拖动连续多选方块（橙色点，不再加选框；Ctrl+Shift/Alt+%s拖动（未按在选区上）仍为加/减选框）；"
                 "Ctrl+Shift 或 Ctrl+Alt + %s按住选区拖动 = 整体移动选区（不改变形状，边框加粗发光）。"
                 "（设置「地图操作」可左右键互换，仅地图内生效）",
-                panBtn, selBtn, selBtn, selBtn, selBtn, selBtn, selBtn
+                panBtn, selBtn, selBtn, selBtn, selBtn, selBtn, selBtn, selBtn
             );
             hints::hintIcon(hint, "##mapMouseHint");
         }
@@ -531,15 +586,15 @@ void EditorWindow::drawMapTab() {
         }
     } else {
         if (hints::inlineDesc()) {
-            ImGui::TextDisabled("尚未选区：%s拖动框选（当前模式「%s」，Shift 临时加选 / Alt 临时减选）；Ctrl+%s拖动加选框（+Alt 减选框）；双击%s选整区块；Ctrl+%s单击逐个点多选；Ctrl+Shift/Alt+%s按住选区拖动可移动选区（详见「关于」）。", selBtn, modeName, selBtn, selBtn, selBtn, selBtn);
+            ImGui::TextDisabled("尚未选区：%s拖动框选（当前模式「%s」，Shift 临时加选 / Alt 临时减选）；Ctrl+%s单击切换多选 / 拖动连续多选方块（橙色点）；双击%s选整区块；Ctrl+Shift/Alt+%s按住选区拖动可移动选区；加选框用加选模式 / Shift+%s拖动 / Ctrl+Shift+%s拖动（未按在选区上）；详见「关于」。", selBtn, modeName, selBtn, selBtn, selBtn, selBtn, selBtn);
         } else {
             ImGui::TextDisabled("尚未选区");
-            char tip[420];
+            char tip[480];
             std::snprintf(
                 tip,
                 sizeof(tip),
-                "%s拖动框选（当前模式可切「新建/加选/减选」，Shift 临时加选 / Alt 临时减选）；Ctrl+%s拖动加选框（+Alt 减选框）；双击%s选整区块；Ctrl+%s单击逐个点多选；Ctrl+Shift/Alt+%s按住选区拖动 = 整体移动选区（不改变形状）。",
-                selBtn, selBtn, selBtn, selBtn, selBtn
+                "%s拖动框选（当前模式可切「新建/加选/减选」，Shift 临时加选 / Alt 临时减选）；Ctrl+%s单击切换多选 / 拖动连续多选方块（橙色点，不再加选框）；双击%s选整区块；Ctrl+Shift/Alt+%s按住选区拖动 = 整体移动选区（不改变形状）；加选框用加选模式 / Shift+%s拖动 / Ctrl+Shift+%s拖动（未按在选区上）。",
+                selBtn, selBtn, selBtn, selBtn, selBtn, selBtn
             );
             hints::tipLast(tip);
         }
@@ -566,7 +621,7 @@ void EditorWindow::drawInspectorTab() {
 }
 
 void EditorWindow::drawAboutTab() {
-    ImGui::TextUnformatted("BediEditor 1.5.0");
+    ImGui::TextUnformatted("BediEditor 1.5.1");
     ImGui::TextUnformatted("游戏内世界编辑器（LeviLamina Client），功能对齐 BedrockMap。");
     ImGui::Separator();
 
@@ -576,6 +631,7 @@ void EditorWindow::drawAboutTab() {
             "字体大小（14–24 px，默认 18，松手后重建微软雅黑字体图集）、背景不透明度（30%%–100%%，作用于窗口 / 面板 / 弹窗 / 标题栏）、"
             "顶部导航栏样式（胶囊导航 / 经典页签）、重置导航栏布局、地图左右键互换（仅地图内）、页面描述模式（保留文字描述 / 精简为悬停提示）、提示框背景不透明度、群系列表高度、界面动画。"
             "设置即时生效并自动保存到 mods/BediEditor/ui.json。"
+            "主窗口位置 / 大小、经典页签顺序与独立窗口布局也会随 ui.json 保存：关闭游戏重开后恢复到上次的位置和大小（换分辨率时自动钳制到屏幕可见范围内）；主窗口可拖标题栏移动、拖右下角调整大小。"
         );
         ImGui::TextWrapped(
             "页面描述：默认「精简为悬停提示」——隐藏各页/各设置项旁的大段说明文字，改为鼠标悬停相关控件或 “(?)” 图标时显示提示；"
@@ -624,8 +680,10 @@ void EditorWindow::drawAboutTab() {
         );
         ImGui::TextWrapped(
             "鼠标（默认）：左键拖动 = 平移地图；滚轮 = 以鼠标为中心缩放；右键点方块 = 选中（黄框）；"
-            "右键双击 = 快速选中该方块所在整个区块（16×16）；Ctrl+右键单击 = 多点选择（橙色标记，用于批量加 HSA 刷怪点）；"
-            "Ctrl+右键拖动 = 加选框（同时按住 Alt = 减选框）。"
+            "右键双击 = 快速选中该方块所在整个区块（16×16）；Ctrl+右键单击 = 切换一个多选方块（橙色标记，用于批量加 HSA 刷怪点）；"
+            "Ctrl+右键拖动 = 连续多选方块（沿拖动路径添加橙色点，不再加选框；单击已有点可取消）。"
+            "需要加选框时用：加选模式 / Shift+右键拖动，或 Ctrl+Shift+右键拖动（未按在选区上）；Ctrl+Alt+右键拖动（未按在选区上）= 减选框。"
+            "地图工具栏有「清除选区」与「清除多选（N）」（一键清除全部橙色多选方块；区块页 HSA 区也有「清除多选」）。"
             "「设置 → 地图操作 → 左右键功能互换（仅地图内）」开启后：左键 = 选取/框选/移动选区，右键拖动 = 平移地图（组合键不变；仅地图画布内生效）。"
         );
         ImGui::TextWrapped(
@@ -686,7 +744,8 @@ void EditorWindow::drawAboutTab() {
             "（与 BedrockMap 的 set biome 一致，洞穴等 3D 群系也会一起改）。"
         );
         ImGui::TextWrapped(
-            "实现：已加载区块用游戏自己的 LevelChunk::_setBiome 修改内存群系（并回写 2D 群系数组、saveLiveChunk 存盘）；"
+            "实现：已加载区块用游戏自己的 LevelChunk::_setBiome 修改内存群系（并回写 2D 群系数组），再沿区块源父链 saveLiveChunk 落盘并回读 DB 校验；"
+            "若区块源未把群系写进 DB，则回退直接改写该区块的 Data3D / Data2D（与未加载区块同一套编码，带自检）。"
             "未加载区块直接解析 / 重写 LevelDB 的区块键 43（Data3D：512 字节高度图 + 3D 群系子区块，位压缩调色板）"
             "或 45（Data2D：高度图 + 256 字节群系）。已加载时优先走内存；勾选「同时修改未加载区块」才会改未加载区块，否则跳过。"
             "生效：服务器侧（刷怪 / 群系判定）立即生效；客户端地形颜色、雾气等渲染通常要重新加载区块或重进世界才更新。"
@@ -744,7 +803,7 @@ void EditorWindow::drawAboutTab() {
         ImGui::TextWrapped(
             "参考：bedrock-dev/BedrockMap（功能与格式）、bedrock-level（LevelDB / HSA / mcstructure 格式）、"
             "CoralFans-Dev/CoralMap（DX11 / ImGui 接入，CC0）、LeviLamina（加载器）。"
-            "BediEditor 1.5.0，MIT 许可。"
+            "BediEditor 1.5.1，MIT 许可。"
         );
     }
 }

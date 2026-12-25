@@ -1,6 +1,6 @@
 <p align="center"><img src="logo.png" width="128" alt="BediEditor logo"></p>
 
-# BediEditor 1.5.0（Minecraft 1.26.51 兼容版）
+# BediEditor 1.5.1（Minecraft 1.26.51 兼容版）
 
 Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 模组，ImGui 界面）。
 功能对齐 BedrockMap：地图、群系编辑、HSA（结构刷怪点）、区块复制粘贴、结构导出/导入、
@@ -8,8 +8,8 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 
 - **本分支**：`mc-1.26.51`（根目录布局；26.60 主线在 [`main`](https://github.com/Love1sAllYouNeed/BediEditor/tree/main) 分支）
 - **兼容版本**：Minecraft **1.26.51.x** + LeviLamina Client **26.51.9**
-  （对应发布包 `BediEditor-v1.5.0-mc1.26.51-ll26.51.9.zip`，与 26.60 构建在同一个 Release）
-- 本版 DLL SHA-256：`78805B3611D88D818C315B64C5DC9A4672383FACA116886A91F63631667D0A4D`
+  （对应发布包 `BediEditor-v1.5.1-mc1.26.51-ll26.51.9.zip`，与 26.60 构建在同一个 Release）
+- 本版 DLL SHA-256：`3A9EBD1E1E1DDA820E97BBCFDE54969238AE033CCFEAA4620811972CFB97791C`
 - 与 `main`（26.60）的功能/源码差异只有 2 个文件（客户端钩子入口、`BlockType::mMaterial` 兼容），
   详见 `docs/PORTING-26.51.md`。
 
@@ -18,7 +18,7 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 ### LeviLauncher / LeviMC 或 lip（推荐）
 
 - **LeviLauncher**：资源中心 → **LeviMC** → 搜索 `BediEditor` → 选择实例安装。默认变体为 1.26.60 构建；**1.26.51 实例请在模组页面把变体切到 `26_51`**。
-- 仓库账号已由 `damnminecraftxyzxyzxyz-ship-it` 改名为 `Love1sAllYouNeed`（旧链接重定向）。**自 v1.5.0 起 lip 包 ID / 资源页地址迁移到新用户名** `github.com/Love1sAllYouNeed/BediEditor`；1.0.1–1.4.0 旧版本仍留在旧 ID 页（旧地址页指向新页）；旧 ID 安装的用户请安装新 ID 的 v1.5.0。
+- 仓库账号已由 `damnminecraftxyzxyzxyz-ship-it` 改名为 `Love1sAllYouNeed`（旧链接重定向）。**自 v1.5.0 起 lip 包 ID / 资源页地址迁移到新用户名** `github.com/Love1sAllYouNeed/BediEditor`；1.0.1–1.4.0 旧版本仍留在旧 ID 页（旧地址页指向新页；2026-12-25 已生效）；旧 ID 安装的用户请安装新 ID 的 v1.5.0+。
 - **lip**：`lip install github.com/Love1sAllYouNeed/BediEditor`（默认 1.26.60）或 `lip install github.com/Love1sAllYouNeed/BediEditor#26_51`（1.26.51）；旧包 ID 仍可安装旧版本。
 - 资源页：<https://levimc.org/zh-Hans/mods/github.com/Love1sAllYouNeed/BediEditor/>（包文件为仓库根 `lip.toml`，两个变体分别对应 1.26.60 与 1.26.51 构建；旧资源页保留旧版本并指向新页）。
 
@@ -32,13 +32,14 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 
 - **地图**：2D 俯视地表图，已加载区块（半径 12 区块）自动扫描；地表色 = 方块顶面贴图平均色 × 群系染色 + 高度阴影；
   玻璃/屏障等透视方块会看到下层；区块/坐标/群系着色/网格开关；**左键拖动平移、滚轮缩放**；
-  **右键点选方块、右键双击选整区块、右键拖动框选（PS 风格：新建/加选/减选，Shift 加选、Alt 减选）、Ctrl+右键拖动加选框（+Alt 减选框）、Ctrl+右键单击多点选**；
-  **Ctrl+Shift 或 Ctrl+Alt + 右键按住选区拖动 = 整体平移选区**（不改变形状；悬停/拖动时边框平滑加粗发光并带动画，未按在选区上时仍是加选框 / 减选框）；
+  **右键点选方块、右键双击选整区块、右键拖动框选（PS 风格：新建/加选/减选，Shift 加选、Alt 减选）、Ctrl+右键单击多点选、Ctrl+右键拖动连续多选方块（橙色点，不再加选框）**；
+  **Ctrl+Shift 或 Ctrl+Alt + 右键按住选区拖动 = 整体平移选区**（不改变形状；悬停/拖动时边框平滑加粗发光并带动画，未按在选区上时仍是加选框 / 减选框；需要加选框时用加选模式 / Shift+右键拖动 / Ctrl+Shift+右键拖动（未按在选区上））；
   选区由矩形加 / 减按顺序合成，可拼出任意直角多边形 / 带洞区域（选中区域高亮 + 沿真实轮廓的流动虚线，减选实时挖掉）；方块变化实时刷新；悬停显示坐标/群系/方块名。
+  地图工具栏有「清除选区」与**「清除多选（N）」**（一键清除全部橙色多选方块；区块页 HSA 区也有「清除多选」）。
   设置 →「地图操作」可开关**左右键功能互换（仅地图内）**（左键 = 选取/框选/移动选区，右键拖动 = 平移地图）。
-- **导航栏**：经典页签可拖动排序 / 拖出独立窗口 / 拖回合并（带动画，独立窗口置前）；**设置 → 顶部导航栏 → 重置导航栏布局**可恢复原始顺序、合并全部独立窗口并回到地图页；胶囊导航按住按钮轻微放大。
+- **导航栏**：经典页签可拖动排序 / 拖出独立窗口 / 拖回合并（带动画，独立窗口置前）；**设置 → 顶部导航栏 → 重置导航栏布局**可恢复原始顺序、合并全部独立窗口并回到地图页；胶囊导航按住按钮轻微放大。**主窗口位置/大小、页签顺序与独立窗口布局随 `ui.json` 持久化**（关闭游戏重开恢复；换分辨率自动钳制到可见范围）。
 - **群系**：地图选方块读取群系；选目标群系后把选区覆盖列的整列群系改为目标群系
-  （已加载区块 `_setBiome` + 存盘；未加载区块直接改写 LevelDB Data3D/Data2D）；支持「同时修改未加载区块」。
+  （已加载区块：`_setBiome` 改内存 + 写回 LevelDB 的 Data3D/Data2D 并回读校验；未加载区块直接改写 LevelDB Data3D/Data2D）；支持「同时修改未加载区块」。
   **写后需退出重进（或重载区块）生效**，编辑器顶部显示提示。
 - **HSA（硬编码结构刷怪区域）**：读取/扫描/单点新增（地图右键选点，默认刷新点 = 方块上方一格）/
   地图 Ctrl+右键多点批量 / 整区块批量 / 区块复制粘贴含 HSA；只写 LevelDB 区块键 57（与 BedrockMap 格式一致），

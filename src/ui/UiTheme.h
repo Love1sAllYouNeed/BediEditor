@@ -40,6 +40,9 @@ struct UiSettings {
     std::vector<int>                tabOrder;      // 主窗口页签顺序（page id；空 = 默认 0..8）
     std::vector<DetachedTabSetting> detachedTabs;  // 独立窗口（按页）
     int                             activeTab = 0; // 主窗口当前页
+    // ---- 主窗口位置 / 大小（关闭游戏后恢复；winGeomSet=false 时用默认 820×600 自动位置）----
+    bool  winGeomSet = false;
+    float winX = 60.0f, winY = 60.0f, winW = 820.0f, winH = 600.0f;
 };
 
 // 全局界面主题：样式配色（深/浅色 + 主题色 + 背景不透明度）、字体大小、界面动画开关、设置持久化。
