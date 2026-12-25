@@ -7,7 +7,9 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 
 > 本项目是非官方社区模组，与 Mojang / Microsoft / LiteLDev 无关。修改世界数据前请先备份存档。
 >
-> 仓库：<https://github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor> ・发布包与更新记录见 [Releases](https://github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/releases) 与 [CHANGELOG.md](CHANGELOG.md)。
+> 仓库：<https://github.com/Love1sAllYouNeed/BediEditor> ・发布包与更新记录见 [Releases](https://github.com/Love1sAllYouNeed/BediEditor/releases) 与 [CHANGELOG.md](CHANGELOG.md)。
+>
+> 注（2026-12-25）：账号已改名为 `Love1sAllYouNeed`；本历史版本已统一归档到新包 ID `github.com/Love1sAllYouNeed/BediEditor`（版本列表 1.0.1–1.5.1，旧 ID 页不再保留），以上链接已更新为新地址。
 
 ## 版本与目录
 
