@@ -1,8 +1,9 @@
-# Package id keeps the repository's former owner: the account was renamed to Love1sAllYouNeed on
-# 2026-12-24 and GitHub redirects the old address, so the lip package identity and the levimc.org
-# page URL stay stable; the repository, its raw files and the logo link use the new owner.
+# Package id: the repository's current address (since 1.5.0). Releases 1.0.1-1.4.0 were originally
+# published under the account's former name (github.com/Love1sAllYouNeed/BediEditor);
+# since 2026-12-25 they are filed under this id as well, so the catalogue lists the whole version
+# history (1.0.1+) on one page; the old id page is no longer kept.
 format = 4
-id = "github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor"
+id = "github.com/Love1sAllYouNeed/BediEditor"
 version = "1.0.1"
 
 [info]
