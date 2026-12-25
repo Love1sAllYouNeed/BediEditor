@@ -10,7 +10,7 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 
 > 本项目是非官方社区模组，与 Mojang / Microsoft / LiteLDev 无关。修改世界数据前请先备份存档。
 >
-> 仓库账号已由 `damnminecraftxyzxyzxyz-ship-it` 改名为 `Love1sAllYouNeed`（GitHub 旧链接自动重定向）。**自 v1.5.0 起 lip 包 ID 与资源页地址迁移到新用户名** `github.com/Love1sAllYouNeed/BediEditor`；1.0.1–1.4.0 旧版本仍保留在旧 ID 页（`github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor`，旧地址页会指向新页）。之前用旧 ID 安装的用户请安装新 ID 的 v1.5.0（旧 ID 下不再有新版本）。
+> 仓库账号已由 `damnminecraftxyzxyzxyz-ship-it` 改名为 `Love1sAllYouNeed`（GitHub 旧链接自动重定向）。**自 v1.5.0 起 lip 包 ID 与资源页地址迁移到新用户名** `github.com/Love1sAllYouNeed/BediEditor`；1.0.1–1.4.0 旧版本仍保留在旧 ID 页（`github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor`，旧地址页会指向新页）。之前用旧 ID 安装的用户请安装新 ID 的 v1.5.0+（旧 ID 下不再有新版本）。旧 ID 页已自动作为「旧地址」指向新页、仅保留 1.0.1–1.4.0（2026-12-25 生效）。
 >
 > 仓库：<https://github.com/Love1sAllYouNeed/BediEditor> ・发布包与更新记录见 [Releases](https://github.com/Love1sAllYouNeed/BediEditor/releases) 与 [CHANGELOG.md](CHANGELOG.md)。
 >
@@ -22,11 +22,11 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 
 | 分支 | lip 变体 | Minecraft | LeviLamina Client | 发布包（Releases） |
 |---|---|---|---|---|
-| `main`（本分支） | `""`（默认）、`26_60` | 1.26.60.x | 26.60.x（≥26.60.8） | `BediEditor-v1.5.0-mc1.26.60-ll26.60.x.zip` |
-| [`mc-1.26.51`](https://github.com/Love1sAllYouNeed/BediEditor/tree/mc-1.26.51) | `26_51` | 1.26.51.x | 26.51.9 | `BediEditor-v1.5.0-mc1.26.51-ll26.51.9.zip` |
+| `main`（本分支） | `""`（默认）、`26_60` | 1.26.60.x | 26.60.x（≥26.60.8） | `BediEditor-v1.5.1-mc1.26.60-ll26.60.x.zip` |
+| [`mc-1.26.51`](https://github.com/Love1sAllYouNeed/BediEditor/tree/mc-1.26.51) | `26_51` | 1.26.51.x | 26.51.9 | `BediEditor-v1.5.1-mc1.26.51-ll26.51.9.zip` |
 
 - 两个分支的源码只差 2 个文件（客户端钩子入口、`BlockType::mMaterial` 兼容）；工程、构建命令与文档结构完全相同。
-- 两个构建共用同一个版本标签（如 `v1.5.0`，两个 zip 在同一个 Release 中）；26.51 的差异说明、离线数据核对与实机验证清单见 [`mc-1.26.51` 分支的 `docs/PORTING-26.51.md`](https://github.com/Love1sAllYouNeed/BediEditor/blob/mc-1.26.51/docs/PORTING-26.51.md)。
+- 两个构建共用同一个版本标签（如 `v1.5.1`，两个 zip 在同一个 Release 中）；26.51 的差异说明、离线数据核对与实机验证清单见 [`mc-1.26.51` 分支的 `docs/PORTING-26.51.md`](https://github.com/Love1sAllYouNeed/BediEditor/blob/mc-1.26.51/docs/PORTING-26.51.md)。
 
 ## 安装
 
@@ -57,20 +57,22 @@ lip install github.com/Love1sAllYouNeed/BediEditor#26_51      # 变体 26_51：1
 - 变体：`""`（默认）与 `26_60` = 1.26.60 / LL `>=26.60.8 <26.61.0`；`26_51` = 1.26.51 / LL `26.51.*`（依赖 `LeviLamina#client`）；
 - 资产为各 Release 里的同名 zip（`type = "zip"`，`place` 到 `mods/BediEditor/`）；`[info] tags = ["utility", "management"]`，图标 `logo.png`；
 - 收录：已通过 PR #179 收录；PR #180 把 [`repos.txt`](https://github.com/LiteLDev/liteldev.github.io/blob/main/content/mods/repos.txt) 行更新为 `Love1sAllYouNeed/BediEditor`。
-  **v1.5.0 的包 ID 迁移不需要再提 PR**：官网构建按仓库最新地址选择列出项——新 ID（`github.com/Love1sAllYouNeed/BediEditor`）成为正式条目，旧 ID 自动作为「旧地址」保留 1.0.1–1.4.0 旧版本并指向新页；Launcher 搜索/资源页会显示新 ID 的 1.5.0。
+  **包 ID 迁移已生效（2026-12-25，无需再提 PR）**：官网构建按仓库最新地址选择列出项——新 ID（`github.com/Love1sAllYouNeed/BediEditor`）成为正式条目（列出 1.5.0+），旧 ID（`github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor`）自动作为「旧地址」保留 1.0.1–1.4.0 旧版本并指向新页；Launcher 搜索/资源页显示新 ID 的版本（当前 1.5.1）。
 
 ## 功能一览
 
 - **地图**：2D 俯视地表图，自动扫描玩家周围已加载区块（半径 12 区块）；地表色 = 方块顶面**贴图平均色 × 群系染色**
   + 高度阴影（树影）；玻璃 / 屏障 / 结构空位 / 传送门等透视方块会看到下层；网格 / 坐标 / 群系着色开关；
   **左键拖动平移、滚轮缩放**；**右键点选方块、右键双击选整区块、右键拖动框选（PS 风格：新建 / 加选 / 减选，Shift 加选、Alt 减选）、
-  Ctrl+右键拖动加选框（+Alt 减选框）、Ctrl+右键单击多点选**；**Ctrl+Shift 或 Ctrl+Alt + 右键按住选区拖动 = 整体平移选区**
+  Ctrl+右键单击多点选 / Ctrl+右键拖动连续多选方块（橙色点，不再加选框）**；**Ctrl+Shift 或 Ctrl+Alt + 右键按住选区拖动 = 整体平移选区**
   （不改变形状；悬停/拖动时选区边框平滑加粗发光并带动画，拖动中显示 Δx/Δz；未按在选区上时 Ctrl+Shift / Ctrl+Alt 仍为加选框 / 减选框）；
+  需要加选框时用：加选模式 / Shift+右键拖动，或 Ctrl+Shift+右键拖动（未按在选区上）；Ctrl+Alt+右键拖动（未按在选区上）= 减选框；
   选区由矩形加 / 减按顺序合成，可拼出任意直角多边形 / 带洞区域，
   选中区域高亮并沿真实轮廓画流动虚线，减选实时挖掉区域；方块变化实时刷新；悬停显示坐标 / 群系 / 方块名。
+  地图工具栏有「清除选区」与**「清除多选（N）」**（一键清除全部橙色多选方块；区块页 HSA 区也有「清除多选」）。
   设置 →「地图操作」可开关**左右键功能互换（仅地图内）**：开启后左键 = 选取/框选/移动选区，右键拖动 = 平移地图。
 - **群系**：地图选中列读取群系；选目标群系后把选区覆盖列的整列群系改为目标群系
-  （已加载区块走 `LevelChunk::_setBiome` + 存盘；未加载区块直接改写 LevelDB 的 Data3D/Data2D 群系数据），
+  （已加载区块：`LevelChunk::_setBiome` 改内存 + 直接写回 LevelDB 的 Data3D/Data2D 并回读校验——`saveLiveChunk` 实测不落盘群系，已修复；未加载区块直接改写 LevelDB 的 Data3D/Data2D 群系数据），
   可勾选「同时修改未加载区块」。写后需退出重进（或重载区块）生效，编辑器顶部有提示。
 - **HSA（结构刷怪点）**：读取 / 扫描 / 单点新增（地图右键选点）/ Ctrl+右键多点批量 / 整区块批量 / 区块复制粘贴含 HSA；
   只写 LevelDB 区块键 57（与 BedrockMap 格式一致），写后需退出重进生效。
@@ -89,7 +91,7 @@ lip install github.com/Love1sAllYouNeed/BediEditor#26_51      # 变体 26_51：1
   点独立窗口 X 或「合并回主窗口」也会合并，窗口收进页签的动画）；独立窗口始终显示在主窗口之上（不会被主窗口盖住找不到）；
   拖动中半透明幽灵页签跟随光标并提示「新建窗口 / 合并回主窗口」；切到胶囊导航时自动合并所有独立窗口；
   **「设置 → 顶部导航栏 → 重置导航栏布局」**：恢复原始顺序（地图 方块信息 实体 玩家 结构 区块 群系 设置 关于）、合并所有独立窗口、回到地图页并清除已保存布局。
-  经典页签顺序与独立窗口位置/大小随 `ui.json` 持久化。
+  经典页签顺序、独立窗口位置/大小与**主窗口位置/大小**随 `ui.json` 持久化：关闭游戏重开后恢复到上次的位置和大小（换分辨率时自动钳制到可见范围；主窗口可拖标题栏移动、拖右下角调整大小）。
   群系列表可在「群系」页拖动列表下方分隔条调整高度（双击恢复 180 px）；NBT 树形编辑滚轮带平滑缓动；
   全局圆角、主题色标题栏/页签/按钮/输入框/滑块/滚动条、深/浅色自适应的提示/错误/成功文字，NBT 选中行随主题色。
 - **经典页签排序 / 独立窗口（仅经典页签模式）**：按住页签左右拖动调整顺序；拖出主窗口 → 新窗口；把新窗口的页签或标题栏拖回主窗口 → 合并；

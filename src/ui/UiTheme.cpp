@@ -85,6 +85,12 @@ void UiTheme::clampSettings() {
     mSettings.descMode = std::clamp(mSettings.descMode, 0, 1);
     mSettings.tooltipOpacity = std::clamp(mSettings.tooltipOpacity, 0.30f, 1.00f);
     mSettings.biomeListHeight = std::clamp(mSettings.biomeListHeight, kMinBiomeListHeight, kMaxBiomeListHeight);
+    if (mSettings.winGeomSet) {
+        mSettings.winW = std::clamp(mSettings.winW, 520.0f, 10000.0f);
+        mSettings.winH = std::clamp(mSettings.winH, 380.0f, 10000.0f);
+        if (!std::isfinite(mSettings.winX)) mSettings.winX = 60.0f;
+        if (!std::isfinite(mSettings.winY)) mSettings.winY = 60.0f;
+    }
 }
 
 // 把“显示值”（主题渐变动画用）立即对齐到当前目标设置（载入/首帧/动画关闭时）
@@ -130,6 +136,14 @@ void UiTheme::load() {
                         }
                     }
                     if (j.contains("activeTab") && j["activeTab"].is_number_integer()) mSettings.activeTab = j["activeTab"].get<int>();
+                    if (j.contains("winX") && j["winX"].is_number() && j.contains("winY") && j["winY"].is_number()
+                        && j.contains("winW") && j["winW"].is_number() && j.contains("winH") && j["winH"].is_number()) {
+                        mSettings.winX = j["winX"].get<float>();
+                        mSettings.winY = j["winY"].get<float>();
+                        mSettings.winW = j["winW"].get<float>();
+                        mSettings.winH = j["winH"].get<float>();
+                        mSettings.winGeomSet = true;
+                    }
                     if (j.contains("detachedTabs") && j["detachedTabs"].is_array()) {
                         for (auto const& v : j["detachedTabs"]) {
                             if (!v.is_object()) continue;
@@ -184,6 +198,12 @@ void UiTheme::save() {
         j["biomeListHeight"] = mSettings.biomeListHeight;
         if (!mSettings.tabOrder.empty()) j["tabOrder"] = mSettings.tabOrder;
         j["activeTab"] = mSettings.activeTab;
+        if (mSettings.winGeomSet) {
+            j["winX"] = mSettings.winX;
+            j["winY"] = mSettings.winY;
+            j["winW"] = mSettings.winW;
+            j["winH"] = mSettings.winH;
+        }
         if (!mSettings.detachedTabs.empty()) {
             nlohmann::json arr = nlohmann::json::array();
             for (auto const& d : mSettings.detachedTabs) {

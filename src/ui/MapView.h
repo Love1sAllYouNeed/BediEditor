@@ -17,7 +17,7 @@ namespace bedieditor {
 
 // 2D 俯视地图画布：区块地表色缓存（贴图平均色×群系染色/群系色/高度/方块名/群系 id）+ ImDrawList 渲染
 // + 左键拖动平移、右键选取（点选/双击选整区块/PS 风格矩形选框：新建/加选/减选，可叠成任意直角多边形区域）
-// + Ctrl+右键单击多点选 / Ctrl+右键拖动加选框 / Ctrl+Alt+右键拖动减选框
+// + Ctrl+右键单击切换多点选 / Ctrl+右键拖动连续多选方块（橙色点，不加选框）；Ctrl+Shift/Alt+右键拖动（未按在选区上）仍可加/减选框
 // + Ctrl+Shift 或 Ctrl+Alt + 右键按住选区拖动 = 整体平移选区（不改变形状；悬停/拖动时选区边框加粗发光并有动画）
 // + 滚轮缩放 + 悬停信息；设置项「地图左右键互换」开启时平移与选取按键互换（仅地图内）
 class MapView {
@@ -68,8 +68,8 @@ public:
     // 矩形选区（PS 风格矩形选框工具）：
     //   选择键（默认右键；设置里可左右键互换）点击 = 选方块；双击 = 选整区块；拖动 = 按当前模式框选；
     //   选区模式：新建（替换）/ 加选 / 减选；拖动时按住 Shift = 临时加选、Alt = 临时减选；
-    //   Ctrl+选择键拖动 = 加选框（独立于当前模式；同时按 Alt = 减选框），Ctrl+选择键单击 = 多点选择。
-    //   Ctrl+Shift 或 Ctrl+Alt + 选择键按住选区拖动 = 整体平移选区（不改变形状；悬停/拖动时边框加粗发光并带动画）；
+    //   Ctrl+选择键单击 = 多点选择（切换）；Ctrl+选择键拖动 = 连续多选方块（沿拖动路径添加橙色点，不加选框）；
+    //   Ctrl+Shift/Alt+选择键拖动（未按在选区上）= 加选框 / 减选框；Ctrl+Shift/Alt+选择键按住选区拖动 = 整体平移选区。
     //   未按在选区上时 Ctrl+Shift = 加选框、Ctrl+Alt = 减选框（保持原行为）。
     //   另一键（默认左键）拖动 = 平移地图（互换后为右键）。
     //   选区由若干矩形加/减操作按顺序合成：可形成任意直角多边形/带洞区域，绘制时高亮真实区域并沿轮廓画流动虚线。
@@ -89,13 +89,13 @@ public:
     void setSelection(int x1, int z1, int x2, int z2);
     void clearSelection();
 
-    // 多点选择：Ctrl+右键点击地图添加/取消一个方块（y 取该列地表高度），用于批量加 HSA 刷怪点
+    // 多点选择：Ctrl+右键点击切换一个方块 / Ctrl+右键拖动连续添加经过的方块（y 取该列地表高度），用于批量加 HSA 刷怪点
     struct MultiPick {
         int x = 0, y = 0, z = 0;
     };
     std::vector<MultiPick> multiPoints() const { return mMulti; }
     int                    multiCount() const { return static_cast<int>(mMulti.size()); }
-    void                   clearMulti() { mMulti.clear(); }
+    void                   clearMulti(); // 一键清除全部多选方块（橙色点），清空并写日志
 
     // 鼠标悬停方块信息（渲染线程每帧更新）
     struct HoverInfo {
@@ -134,6 +134,7 @@ private:
     // 右键点击类操作
     void pickBlockAt(int wx, int wz);
     void toggleMultiAt(int wx, int wz);
+    bool addMultiAt(int wx, int wz); // 仅添加（已存在则跳过），返回是否新增
     void selectChunkAt(int wx, int wz);
 
     // 选区辅助
@@ -194,7 +195,7 @@ private:
     bool   mRightDown     = false;
     bool   mDragPending   = false;
     bool   mRightSuppress = false;
-    bool   mDragCtrl      = false; // 本次选择键按下时按着 Ctrl（单击=多点选，拖动=加选框；+Alt=减选框）
+    bool   mDragCtrl      = false; // 本次选择键按下时按着 Ctrl（单击=多点选；拖动=连续多选；+Shift/Alt=加/减选框）
     bool   mLastWasDrag   = false; // 上一次选择键交互是框选/移动：避免被 ImGui 误判为双击选整区块
     ImVec2 mRightDownPos{};
 
@@ -212,6 +213,11 @@ private:
 
     Picked    mPicked;
     std::vector<MultiPick> mMulti; // Ctrl+右键多点选择（渲染线程读写）
+    // Ctrl+右键拖动连续多选：沿拖动路径（Bresenham）把经过的方块加入 mMulti；不做加选框
+    bool mMultiDrag      = false;
+    int  mMultiDragLastX = 0;
+    int  mMultiDragLastZ = 0;
+    int  mMultiDragAdded = 0;
     HoverInfo mHover;
 };
 

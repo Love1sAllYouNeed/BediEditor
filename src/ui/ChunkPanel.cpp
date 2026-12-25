@@ -276,7 +276,7 @@ void ChunkPanel::draw() {
                 if (hints::inlineDesc()) {
                     ImGui::TextDisabled("（Ctrl+右键点击地图可多选方块，再点取消）");
                 } else {
-                    hints::hintIcon("Ctrl+右键点击地图可多选方块；再点已选方块取消。批量添加 HSA 会给每个多选方块加一个刷新点。", "##multiPickHint");
+                    hints::hintIcon("Ctrl+右键点击地图可切换多选方块；Ctrl+右键拖动可连续多选（沿路径添加橙色点，不再加选框）；再点已选方块取消。批量添加 HSA 会给每个多选方块加一个刷新点。", "##multiPickHint");
                 }
             }
         }

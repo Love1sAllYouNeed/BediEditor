@@ -2229,6 +2229,57 @@ int editRawBiomeDb(int cx, int cz, int dim, uint8_t const* selectedCols, int tar
     return 0;
 }
 
+// 读取 LevelDB 中该区块某列某层的群系（用于校验群系改动是否真正落盘）
+int rawDbBiomeAt(int cx, int cz, int dim, int colIdx, int rel) {
+    auto db = ll::service::getDBStorage();
+    if (!db) return -1;
+    std::string raw3d;
+    if (db->loadData(chunkDbKey(cx, cz, dim, 43), raw3d, DBHelpers::Category::Chunk) && raw3d.size() >= 512) {
+        std::vector<std::vector<int>> layers;
+        if (decodeData3dBiomes(raw3d, layers) && !layers.empty()) {
+            rel = std::clamp(rel, 0, static_cast<int>(layers.size()) - 1);
+            return layers[rel][colIdx];
+        }
+    }
+    std::string raw2d;
+    if (db->loadData(chunkDbKey(cx, cz, dim, 45), raw2d, DBHelpers::Category::Chunk) && raw2d.size() == 768) {
+        return static_cast<unsigned char>(raw2d[512 + colIdx]);
+    }
+    return -1;
+}
+
+// 已加载区块：把改过的群系真正写进 LevelDB，并用 DB 回读校验。
+// 根因（2026-12-25 实测）：region.getChunkSource().saveLiveChunk() 返回 true 但 LevelDB 完全没变
+// （区块源外层是包装层，真正的 DBChunkStorage 不在其 mParent 链上/不落盘群系；日志 chain[0] ret=1 db 不变）。
+// 修复：内存 _setBiome + 回写 2D 后，直接把该区块的 Data3D / Data2D（区块键 43 / 45）按选区列改写并回读校验；
+// 同时置 mSaveNonActorDataIfDirty / mSaveIfNeverSaved，让游戏在退出/保存时用内存里的新群系整块存盘
+// （实测退出重进后 DB 里是游戏重新压缩保存后的数据，选区内=目标群系、选区外/其他 Y 层保持原样）。
+// 返回：1 = 已直接写回 DB 并回读确认；0 = DB 里暂无该区块的群系数据（新生成尚未存盘的区块，由游戏退出时整块保存）
+int persistLoadedBiome(
+    BlockSource&    region,
+    LevelChunk&     chunk,
+    int             cx,
+    int             cz,
+    int             dim,
+    uint8_t const*  sel,
+    int             targetId,
+    int             colIdx,
+    int             sampleRel
+) {
+    (void)region;
+    chunk.mSaveNonActorDataIfDirty = true;
+    chunk.mSaveIfNeverSaved        = true;
+    int const before = rawDbBiomeAt(cx, cz, dim, colIdx, sampleRel);
+    int const kind   = editRawBiomeDb(cx, cz, dim, sel, targetId);
+    int const after  = rawDbBiomeAt(cx, cz, dim, colIdx, sampleRel);
+    diag::log(
+        "Biome save: chunk (%d,%d) raw kind=%d db=%d (before=%d target=%d)",
+        cx, cz, kind, after, before, targetId
+    );
+    if (after == targetId) return 1;
+    return 0;
+}
+
 } // namespace
 
 bool stepBiomeProbe(Job& job) {
@@ -2395,18 +2446,22 @@ bool stepBiomeFill(Job& job, Clock::time_point deadline) {
                     if (sel[i]) arr[i] = BiomeIdType{static_cast<ushort>(targetId)};
                 }
             }
-            // 3) 存盘（把改过的群系数据写回 LevelDB）
-            bool saved = region->getChunkSource().saveLiveChunk(*chunk);
+            // 3) 存盘：直接改写 LevelDB 的 Data3D / Data2D 并回读校验（saveLiveChunk 实测不落盘群系）；
+            //    同时置脏标记，退出/保存时游戏会用内存里的新群系整块重存。
+            int const sampleIdx = sampleZ * 16 + sampleX;
+            int const savePath  = persistLoadedBiome(*region, *chunk, cx, cz, job.dim, sel, targetId, sampleIdx, sampleRel);
+            bool const dbOk     = savePath != 0 || rawDbBiomeAt(cx, cz, job.dim, sampleIdx, sampleRel) < 0;
 
             diag::log(
-                "Biome fill chunk (%d,%d) dim=%d: cols=%d mode=%s verify=%d saved=%d sample=(%d,%d) surfRel=%d read@rel0/mid/surf=%d/%d/%d target=%d",
+                "Biome fill chunk (%d,%d) dim=%d: cols=%d mode=%s verify=%d dbSaved=%d(path=%d) sample=(%d,%d) surfRel=%d read@rel0/mid/surf=%d/%d/%d target=%d",
                 cx,
                 cz,
                 job.dim,
                 cols,
                 mode,
                 okAll ? 1 : 0,
-                saved ? 1 : 0,
+                dbOk ? 1 : 0,
+                savePath,
                 sampleX,
                 sampleZ,
                 sampleRel,
@@ -2418,6 +2473,9 @@ bool stepBiomeFill(Job& job, Clock::time_point deadline) {
             if (okAll) {
                 ++job.placed;
                 job.beSet += cols;
+                if (!dbOk) {
+                    diag::log("Biome fill: chunk (%d,%d) DB verification failed after save", cx, cz);
+                }
             } else {
                 ++job.failCount;
             }
@@ -2460,7 +2518,7 @@ bool stepBiomeFill(Job& job, Clock::time_point deadline) {
         job.beSet
     );
     job.result = "已将选区群系改为 " + name + "（id " + std::to_string(targetId) + "）：已加载区块 " + std::to_string(job.placed)
-               + " 个（内存修改并 saveLiveChunk 存盘）、未加载区块 " + std::to_string(job.cleared)
+               + " 个（内存修改 + 写回 LevelDB 并回读校验）、未加载区块 " + std::to_string(job.cleared)
                + " 个（直接改写 LevelDB 的 Data3D/Data2D）、跳过 " + std::to_string(job.skipped) + " 个、失败 "
                + std::to_string(job.failCount) + " 个；共 " + std::to_string(job.beSet)
                + " 列；退出重进后生效（或重新加载区块）；地形颜色、刷怪等随后更新";
