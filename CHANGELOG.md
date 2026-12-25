@@ -3,7 +3,7 @@
 ## v1.4.0 — 2026-12-23（2026-12-24 修订，版本号不变）
 
 - **2026-12-24 发布包修复**：7 个版本（1.0.1–1.4.0）的 14 个 zip 重新打包——内部条目路径由 `BediEditor\...` 改为标准 `BediEditor/...`（文件内容与 DLL 字节完全不变），修复 lip / LeviLauncher 报 `entry 'BediEditor\BediEditor.dll' contains '\'` 无法安装的问题；已替换到各 Release 的原文件名资产下（v1.4.0 zip：`e52c4b0d…` / `7cf44780…`）。
-- **GitHub 账号改名**：`damnminecraftxyzxyzxyz-ship-it` → `Love1sAllYouNeed`（旧链接由 GitHub 重定向）。`content/mods/repos.txt` 行更新为新用户名（PR #180；旧名行会被官网构建跳过，因为 raw 读取不跟随改名）；lip 包 ID 与资源页地址沿用旧用户名 `github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor`，已安装记录与链接不变；README 仓库链接更新。
+- **GitHub 账号改名**：`damnminecraftxyzxyzxyz-ship-it` → `Love1sAllYouNeed`（旧链接由 GitHub 重定向）。`content/mods/repos.txt` 行更新为新用户名（PR #180；旧名行会被官网构建跳过，因为 raw 读取不跟随改名）；lip 包 ID 与资源页地址当时沿用旧用户名 `github.com/Love1sAllYouNeed/BediEditor`（后于 v1.5.0 迁移到新用户名；1.0.1–1.4.0 也已于 2026-12-25 归档到新 ID 页），已安装记录与链接不变；README 仓库链接更新。
 
 
 - **仓库改为根目录布局 + git 分支（按 LeviMC 维护者建议）**：
@@ -11,7 +11,7 @@
   - 移除原来的 `BediEditor/`、`26.51/` 嵌套子目录（LeviMC 官网无法索引嵌套目录）；两个分支共用同一版本标签（如 `v1.4.0`，两个 zip 在同一个 Release）；
   - `lip.toml`、`logo.png`、`CHANGELOG.md`、`LICENSE`、`.gitignore` 等仓库级文件同时放在两个分支根部；README / INSTALL / DESIGN / BUILD / PORTING 同步为分支说明。
 - **发布为 lip 包（LeviMC 资源页 / LeviLauncher 模组页面）**：
-  - 仓库根新增 [`lip.toml`](lip.toml)（lip format 4，包 ID `github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor`），
+  - 仓库根新增 [`lip.toml`](lip.toml)（lip format 4，包 ID `github.com/Love1sAllYouNeed/BediEditor`），
     每个变体都提供 `side = "client"`、`platform = "win-x64"` 条目（客户端模组，无服务端构建）：
     - 默认变体 `""` 与 `26_60`：1.26.60.x / LeviLamina `>=26.60.8 <26.61.0`；
     - 变体 `26_51`：1.26.51.x / LeviLamina `26.51.*`（依赖 `LeviLamina#client`，26.51 的 LL 发布仍是 tooth.json 包）；
@@ -19,7 +19,7 @@
   - `[info]`：英文名称/简介、`tags = ["utility", "management"]`、图标 [`logo.png`](logo.png)（新增 512×512 图标）；
   - 移除子目录里旧格式的 `lip.toml`（lip 只读仓库根包文件）；`manifest.json` 仍由 xmake 的 modpacker 生成；
   - 已向 [`LiteLDev/liteldev.github.io`](https://github.com/LiteLDev/liteldev.github.io) 的 `content/mods/repos.txt` 提交收录 PR；
-    合并后资源页 `https://levimc.org/zh-Hans/mods/github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/` 可见，
+    合并后资源页 `https://levimc.org/zh-Hans/mods/github.com/Love1sAllYouNeed/BediEditor/` 可见，
     LeviLauncher 的 LeviMC 页面也会列出（默认变体 26.60；1.26.51 实例切到变体 `26_51`）。
 - 安装方式更新：LeviLauncher → 资源中心 → LeviMC（或 `levimc://install/...`）/ `lip install`（`#26_51` 选 1.26.51 变体）/ 手动 zip；
   README、INSTALL、DESIGN、PORTING 与关于页说明同步。

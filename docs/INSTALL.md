@@ -4,10 +4,10 @@
 
 - **LeviLauncher（LeviMC 模组页面）**：资源中心 → **LeviMC** → 搜索 `BediEditor` → 选择实例安装。
   默认变体是 1.26.60 构建；**1.26.51 实例请在模组页面把变体切到 `26_51`**。
-  也可用深链：`levimc://install/github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor?side=client`（1.26.51 加 `&variant=26_51`）。
-- **lip 包管理器**：`lip install github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor`（默认变体 = 1.26.60 / LL 26.60.x）；
-  1.26.51：`lip install github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor#26_51`。
-- **资源页**：<https://levimc.org/zh-Hans/mods/github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor/>（收录状态见仓库 README；包文件为仓库根 `lip.toml`）。账号改名后包 ID/资源页沿用旧用户名，仓库现址为 <https://github.com/Love1sAllYouNeed/BediEditor>。
+  也可用深链：`levimc://install/github.com/Love1sAllYouNeed/BediEditor?side=client`（1.26.51 加 `&variant=26_51`）。
+- **lip 包管理器**：`lip install github.com/Love1sAllYouNeed/BediEditor`（默认变体 = 1.26.60 / LL 26.60.x）；
+  1.26.51：`lip install github.com/Love1sAllYouNeed/BediEditor#26_51`。
+- **资源页**：<https://levimc.org/zh-Hans/mods/github.com/Love1sAllYouNeed/BediEditor/>（包文件为仓库根 `lip.toml`）。v1.5.0 起包 ID/资源页为 `github.com/Love1sAllYouNeed/BediEditor`；1.0.1–1.4.0 已统一归档在该 ID 下（2026-12-25，旧 ID 页不再保留）。
 - 两种 lip 变体：`""`（默认）与 `26_60` = 1.26.60 / LL `>=26.60.8 <26.61.0`；`26_51` = 1.26.51 / LL `26.51.*`（依赖 `LeviLamina#client`）。
   安装资产分别是 Release 里的 `BediEditor-v1.4.0-mc1.26.60-ll26.60.x.zip` / `BediEditor-v1.4.0-mc1.26.51-ll26.51.9.zip`，安装到 `mods/BediEditor/`。
 ## 安装（发布包 / 开发版手动安装）
