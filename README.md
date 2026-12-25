@@ -10,7 +10,7 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 
 > 本项目是非官方社区模组，与 Mojang / Microsoft / LiteLDev 无关。修改世界数据前请先备份存档。
 >
-> 仓库账号已由 `damnminecraftxyzxyzxyz-ship-it` 改名为 `Love1sAllYouNeed`（GitHub 旧链接自动重定向）。**自 v1.5.0 起 lip 包 ID 与资源页地址迁移到新用户名** `github.com/Love1sAllYouNeed/BediEditor`；1.0.1–1.4.0 旧版本仍保留在旧 ID 页（`github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor`，旧地址页会指向新页）。之前用旧 ID 安装的用户请安装新 ID 的 v1.5.0+（旧 ID 下不再有新版本）。旧 ID 页已自动作为「旧地址」指向新页、仅保留 1.0.1–1.4.0（2026-12-25 生效）。
+> 仓库账号已由 `damnminecraftxyzxyzxyz-ship-it` 改名为 `Love1sAllYouNeed`（GitHub 旧链接自动重定向）。**自 v1.5.0 起 lip 包 ID 与资源页地址迁移到新用户名** `github.com/Love1sAllYouNeed/BediEditor`；**1.0.1–1.4.0 历史版本也已于 2026-12-25 统一归档到新 ID 下（资源页版本列表 1.0.1–1.5.1）；旧 ID 页不再保留（旧地址链接失效）**。之前用旧 ID 安装的用户请安装新 ID 的 v1.5.0+。
 >
 > 仓库：<https://github.com/Love1sAllYouNeed/BediEditor> ・发布包与更新记录见 [Releases](https://github.com/Love1sAllYouNeed/BediEditor/releases) 与 [CHANGELOG.md](CHANGELOG.md)。
 >
@@ -40,7 +40,7 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 ```powershell
 lip install github.com/Love1sAllYouNeed/BediEditor            # 默认变体：1.26.60 / LL 26.60.x
 lip install github.com/Love1sAllYouNeed/BediEditor#26_51      # 变体 26_51：1.26.51 / LL 26.51.9
-# 旧包 ID（1.0.1–1.4.0）仍可用：lip install github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor@1.4.0
+# 历史版本（1.0.1–1.4.0）同样用新 ID 安装（旧包 ID 已随旧 ID 页下线）：lip install github.com/Love1sAllYouNeed/BediEditor@1.4.0
 ```
 
 **方式三：手动安装**
@@ -50,14 +50,14 @@ lip install github.com/Love1sAllYouNeed/BediEditor#26_51      # 变体 26_51：1
 
 ## LeviMC / LeviLauncher 模组页面
 
-仓库根部提供 [lip.toml](lip.toml)（lip format 4，包 ID **`github.com/Love1sAllYouNeed/BediEditor`**——v1.5.0 起迁移到新用户名；1.0.1–1.4.0 旧版本仍在旧包 ID `github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor` 下；两个分支内容相同），
+仓库根部提供 [lip.toml](lip.toml)（lip format 4，包 ID **`github.com/Love1sAllYouNeed/BediEditor`**——v1.5.0 起迁移到新用户名；1.0.1–1.4.0 历史版本已于 2026-12-25 统一归档到该 ID 下（旧 ID 页不再保留）；两个分支内容相同），
 供 [levimc.org 资源](https://levimc.org/zh-Hans/mods/) 与 LeviLauncher 的 LeviMC 页面读取：
 
 - 每个变体都有 `side = "client"`、`platform = "win-x64"` 条目（LeviLauncher 只列出/安装含 Windows x64 客户端构建的模组）；
 - 变体：`""`（默认）与 `26_60` = 1.26.60 / LL `>=26.60.8 <26.61.0`；`26_51` = 1.26.51 / LL `26.51.*`（依赖 `LeviLamina#client`）；
 - 资产为各 Release 里的同名 zip（`type = "zip"`，`place` 到 `mods/BediEditor/`）；`[info] tags = ["utility", "management"]`，图标 `logo.png`；
 - 收录：已通过 PR #179 收录；PR #180 把 [`repos.txt`](https://github.com/LiteLDev/liteldev.github.io/blob/main/content/mods/repos.txt) 行更新为 `Love1sAllYouNeed/BediEditor`。
-  **包 ID 迁移已生效（2026-12-25，无需再提 PR）**：官网构建按仓库最新地址选择列出项——新 ID（`github.com/Love1sAllYouNeed/BediEditor`）成为正式条目（列出 1.5.0+），旧 ID（`github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor`）自动作为「旧地址」保留 1.0.1–1.4.0 旧版本并指向新页；Launcher 搜索/资源页显示新 ID 的版本（当前 1.5.1）。
+  **包 ID 迁移与历史版本归档已生效（2026-12-25，无需再提 PR）**：新 ID（`github.com/Love1sAllYouNeed/BediEditor`）是唯一正式条目，**1.0.1–1.5.1 全部版本统一列在新页**（1.0.1–1.4.0 旧标签已改到新 ID 并重新打 tag）；旧 ID 页不再保留（旧地址链接失效）。Launcher 搜索/资源页显示新 ID 的完整版本列表。
 
 ## 功能一览
 
