@@ -85,6 +85,10 @@ void UiTheme::clampSettings() {
     mSettings.descMode = std::clamp(mSettings.descMode, 0, 1);
     mSettings.tooltipOpacity = std::clamp(mSettings.tooltipOpacity, 0.30f, 1.00f);
     mSettings.biomeListHeight = std::clamp(mSettings.biomeListHeight, kMinBiomeListHeight, kMaxBiomeListHeight);
+    // 快捷键合法性：1..254 且不能是 Esc（Esc 固定用于关闭编辑器 / 取消捕获）
+    if (mSettings.editorKey <= 0 || mSettings.editorKey >= 0xFF || mSettings.editorKey == 0x1B) {
+        mSettings.editorKey = 0x4D;
+    }
     if (mSettings.winGeomSet) {
         mSettings.winW = std::clamp(mSettings.winW, 520.0f, 10000.0f);
         mSettings.winH = std::clamp(mSettings.winH, 380.0f, 10000.0f);
@@ -126,6 +130,8 @@ void UiTheme::load() {
                     if (j.contains("bgOpacity") && j["bgOpacity"].is_number()) mSettings.bgOpacity = j["bgOpacity"].get<float>();
                     if (j.contains("navStyle") && j["navStyle"].is_number_integer()) mSettings.navStyle = j["navStyle"].get<int>();
                     if (j.contains("swapMapButtons") && j["swapMapButtons"].is_boolean()) mSettings.swapMapButtons = j["swapMapButtons"].get<bool>();
+                    if (j.contains("editorKey") && j["editorKey"].is_number_integer()) mSettings.editorKey = j["editorKey"].get<int>();
+                    if (j.contains("nbtZhAnnotations") && j["nbtZhAnnotations"].is_boolean()) mSettings.nbtZhAnnotations = j["nbtZhAnnotations"].get<bool>();
                     if (j.contains("tooltipOpacity") && j["tooltipOpacity"].is_number()) mSettings.tooltipOpacity = j["tooltipOpacity"].get<float>();
                     if (j.contains("descMode") && j["descMode"].is_number_integer()) mSettings.descMode = j["descMode"].get<int>();
                     if (j.contains("biomeListHeight") && j["biomeListHeight"].is_number()) mSettings.biomeListHeight = j["biomeListHeight"].get<float>();
@@ -193,6 +199,8 @@ void UiTheme::save() {
         j["bgOpacity"]  = mSettings.bgOpacity;
         j["navStyle"]   = mSettings.navStyle;
         j["swapMapButtons"] = mSettings.swapMapButtons;
+        j["editorKey"]      = mSettings.editorKey;
+        j["nbtZhAnnotations"] = mSettings.nbtZhAnnotations;
         j["tooltipOpacity"] = mSettings.tooltipOpacity;
         j["descMode"]       = mSettings.descMode;
         j["biomeListHeight"] = mSettings.biomeListHeight;

@@ -1,5 +1,7 @@
 ﻿#pragma once
 
+#include "ui/NbtAnnotations.h"
+
 #include <mc/deps/nbt/CompoundTag.h>
 
 #include <cstddef>
@@ -86,6 +88,8 @@ private:
     void drawNode(std::string const& name, CompoundTagVariant& var, std::string const& path);
     void drawLeaf(std::string const& name, CompoundTagVariant& var, std::string const& path);
     void drawListElements(CompoundTagVariant& var, std::string const& path);
+    // 行内中文注解（参考 MCWiki 基岩版存档格式）；悬停显示详细说明；可在工具栏「中文注解」关闭
+    void drawZhAnnotation(std::string const& name, std::string const& path, nbtzh::NodeKind kind);
     bool matches(std::string const& name, CompoundTagVariant const& var) const;
     std::string valueSummary(CompoundTagVariant const& var) const;
     void markDirty() {

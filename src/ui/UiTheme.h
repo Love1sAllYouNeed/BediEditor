@@ -34,6 +34,8 @@ struct UiSettings {
     float tooltipOpacity = 0.96f;                    // 悬停提示框背景不透明度（0.30..1.00）
     int   navStyle   = 1;                            // 顶部导航栏：0=经典页签，1=胶囊导航（可点击/拖动切换）
     bool  swapMapButtons = false;                    // 地图内左右键功能互换：false=左键平移/右键选取，true=右键平移/左键选取
+    int   editorKey  = 0x4D;                         // 打开/关闭编辑器的按键（Win32 虚拟键码；默认 0x4D='M'；可在设置页更改）
+    bool  nbtZhAnnotations = true;                   // NBT 树标签旁显示中文注解（参考 MCWiki 基岩版存档格式）
     int   descMode   = 1;                            // 页面描述：0=保留控件旁文字描述，1=精简（移入悬停提示）
     float biomeListHeight = 180.0f;                  // 群系列表高度（可在群系页拖动分隔条调整；80..600）
     // ---- 经典页签布局（可拖动排序 / 拖出为新窗口；仅经典页签模式）----

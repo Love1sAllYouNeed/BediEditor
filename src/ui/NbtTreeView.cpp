@@ -1617,7 +1617,8 @@ void NbtTreeView::draw() {
     char const* const kReadHint = "提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改 / 写入。";
     char const* const kKeyHint  =
         "快捷键：Ctrl+Z 撤销 · Ctrl+Y / Ctrl+Shift+Z 重做 · Ctrl+C 复制 · Ctrl+X 剪切 · Ctrl+V 粘贴 · Delete 删除"
-        "（先右键点选 / 按住右键拖动刷选节点；Ctrl+V 粘贴到当前右键目标：Compound 子项按同名覆盖，List 末尾追加元素）。";
+        "（先右键点选 / 按住右键拖动刷选节点；Ctrl+V 粘贴到当前右键目标：Compound 子项按同名覆盖，List 末尾追加元素）。"
+        "标签旁的中文注解参考 Minecraft Wiki《基岩版存档格式》（实体 / 方块实体 / 物品格式）；悬停注解可看详细说明，可用工具栏「中文注解」开关。";
     if (hints::inlineDesc()) {
         ImGui::TextColored(UiTheme::getInstance().warnText(), "%s", kReadHint);
         ImVec4 const dis = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
@@ -1631,6 +1632,21 @@ void NbtTreeView::draw() {
     ImGui::InputTextWithHint("##nbtSearch", "搜索节点...", mSearch, sizeof(mSearch));
     ImGui::SameLine();
     ImGui::Checkbox("十六进制", &mHex);
+    ImGui::SameLine();
+    {
+        UiTheme& th = UiTheme::getInstance();
+        bool     zh = th.settings().nbtZhAnnotations;
+        if (ImGui::Checkbox("中文注解", &zh)) {
+            th.settings().nbtZhAnnotations = zh;
+            th.commit();
+        }
+        if (ImGui::IsItemHovered()) {
+            hints::tooltip(
+                "在标签旁显示中文注解（参考 Minecraft Wiki《基岩版存档格式》：实体 / 方块实体 / 物品格式）。\n"
+                "悬停中文注解可查看详细说明；关闭后不显示注解，不影响编辑功能。"
+            );
+        }
+    }
     ImGui::SameLine();
     if (ImGui::Button("展开全部")) mExpandRequest = 1;
     ImGui::SameLine();
@@ -1957,6 +1973,20 @@ void NbtTreeView::handleShortcuts() {
     }
 }
 
+void NbtTreeView::drawZhAnnotation(std::string const& name, std::string const& path, nbtzh::NodeKind kind) {
+    if (!UiTheme::getInstance().settings().nbtZhAnnotations) return;
+    auto const info = nbtzh::lookup(path, name, kind);
+    if (!info.shortZh || !*info.shortZh) return;
+    ImGui::SameLine(0.0f, 6.0f);
+    ImGui::TextDisabled("%s", info.shortZh);
+    if (ImGui::IsItemHovered()) {
+        std::string tip = info.detail ? info.detail : "";
+        if (!tip.empty()) tip += "\n\n";
+        tip += "参考：Minecraft Wiki《基岩版存档格式》（实体 / 方块实体 / 物品格式）";
+        hints::tooltip(tip.c_str());
+    }
+}
+
 void NbtTreeView::drawNode(std::string const& name, CompoundTagVariant& var, std::string const& path) {
     bool searching = mSearch[0] != 0;
     if (searching && !matches(name, var)) return;
@@ -1976,6 +2006,7 @@ void NbtTreeView::drawNode(std::string const& name, CompoundTagVariant& var, std
         drawBadge(Tag::Compound);
         ImGui::SameLine(0.0f, 6.0f);
         ImGui::Text("%s  {%zu}", name.c_str(), tag.size());
+        drawZhAnnotation(name, path, nbtzh::NodeKind::Compound);
         if (open) {
             for (auto& kv : tag.mTags) {
                 if (searching && !matches(kv.first, kv.second)) continue;
@@ -1994,6 +2025,7 @@ void NbtTreeView::drawNode(std::string const& name, CompoundTagVariant& var, std
         drawBadge(Tag::List);
         ImGui::SameLine(0.0f, 6.0f);
         ImGui::Text("%s  [%zu]", name.c_str(), list.size());
+        drawZhAnnotation(name, path, nbtzh::NodeKind::List);
         if (open) {
             drawListElements(var, path);
             ImGui::TreePop();
@@ -2049,6 +2081,7 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
     drawBadge(var.getId());
     ImGui::SameLine(0.0f, 6.0f);
     ImGui::TextUnformatted(name.c_str());
+    drawZhAnnotation(name, path, nbtzh::NodeKind::Leaf);
     ImGui::SameLine(0.0f, 12.0f);
 
     // 行内输入框宽度自适应：按当前值 + 最小示例宽度估算（随字号缩放），保证数值/文本不被裁切；
