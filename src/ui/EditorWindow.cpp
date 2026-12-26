@@ -90,7 +90,7 @@ void EditorWindow::draw() {
     // 主窗口不可见（折叠）时跳过本帧主窗口内容；独立页签窗口仍在下面继续绘制
     if (visible) {
         if (ImGui::BeginMenuBar()) {
-            ImGui::TextUnformatted("BediEditor 1.5.2");
+            ImGui::TextUnformatted("BediEditor 1.5.3");
             ImGui::EndMenuBar();
         }
 
@@ -101,10 +101,17 @@ void EditorWindow::draw() {
         {
             std::string const hint = ops::reloadHint();
             if (!hint.empty()) {
+                // 提示过长时自动换行（宽度 = 可用宽度 − 右侧按钮），按钮贴右；长群系中文名/英文 ID 不再被截断
+                float const startX = ImGui::GetCursorPosX();
+                float const rightX = startX + ImGui::GetContentRegionAvail().x;
+                float const btnW   = ImGui::CalcTextSize("已重进/已重载").x + ImGui::GetStyle().FramePadding.x * 2.0f + 8.0f;
+                float const wrapX  = std::max(startX + 120.0f, rightX - btnW - 6.0f);
                 ImGui::PushStyleColor(ImGuiCol_Text, UiTheme::getInstance().warnText());
+                ImGui::PushTextWrapPos(wrapX);
                 ImGui::TextUnformatted(("提示：" + hint).c_str());
+                ImGui::PopTextWrapPos();
                 ImGui::PopStyleColor();
-                ImGui::SameLine();
+                ImGui::SameLine(std::max(startX, rightX - btnW));
                 if (ImGui::SmallButton("已重进/已重载")) ops::clearReloadHint();
                 ImGui::Separator();
             }
@@ -628,7 +635,7 @@ void EditorWindow::drawInspectorTab() {
 }
 
 void EditorWindow::drawAboutTab() {
-    ImGui::TextUnformatted("BediEditor 1.5.2");
+    ImGui::TextUnformatted("BediEditor 1.5.3");
     ImGui::TextUnformatted("游戏内世界编辑器（LeviLamina Client），功能对齐 BedrockMap。");
     ImGui::Separator();
 
@@ -761,7 +768,8 @@ void EditorWindow::drawAboutTab() {
             "实现：已加载区块用游戏自己的 LevelChunk::_setBiome 修改内存群系（并回写 2D 群系数组），随后直接写回 LevelDB 的 Data3D / Data2D 并回读校验"
             "（实测 saveLiveChunk 不落盘群系）；DB 里还没有 Data3D 的新生成区块用内存 serializeBiomes() 现场生成完整 Data3D 写入，不再依赖游戏退出保存；"
             "空子区块（0xFF）的非选中列填成原群系（调色板混入 255 会被加载器拒绝，重进后整块群系会回退）；写入后校验选中列表层与顶层（rel 383），"
-            "并做 6 次延迟复核防止游戏并发保存把旧群系/空层写回 DB。"
+            "并做 6 次延迟复核防止游戏并发保存把旧群系/空层写回 DB；同时补写区块版本键 44（0x2a）——只写 43 不写 44 的区块"
+            "（新生成 / 从未被游戏保存过）重进世界时会被游戏忽略，整块群系回退默认群系（这是「近处区块改了没效果」的根因；已有 44 的区块保持原值）。"
             "未加载区块：仅当 DB 里已有 Data3D / Data2D（以前加载/保存过）时，勾选「同时修改未加载区块」才会尝试 raw 改写；未保存过数据的新区域不会生效（会跳过并在结果中提示）。"
             "生效：服务器侧（刷怪 / 群系判定）立即生效；客户端地形颜色、雾气等渲染通常要重新加载区块或重进世界才更新。"
             "修改成功后编辑器顶部会显示「退出重进后生效」提示（离开世界自动清空，也可点「已重进/已重载」关闭）。"
@@ -818,7 +826,7 @@ void EditorWindow::drawAboutTab() {
         ImGui::TextWrapped(
             "参考：bedrock-dev/BedrockMap（功能与格式）、bedrock-level（LevelDB / HSA / mcstructure 格式）、"
             "CoralFans-Dev/CoralMap（DX11 / ImGui 接入，CC0）、LeviLamina（加载器）。"
-            "BediEditor 1.5.2，MIT 许可。"
+            "BediEditor 1.5.3，MIT 许可。"
         );
     }
 }
