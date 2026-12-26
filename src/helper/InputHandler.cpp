@@ -3,6 +3,7 @@
 #include "diag/Log.h"
 #include "helper/DX11Hook.h"
 #include "ui/EditorWindow.h"
+#include "ui/UiTheme.h"
 #include "world/WorldData.h"
 
 #include <ll/api/event/EventBus.h>
@@ -13,12 +14,41 @@
 
 #include <windows.h>
 
+#include <atomic>
+#include <cstdio>
+#include <string>
+
 namespace bedieditor {
 
 namespace {
-constexpr int kToggleKey = 0x4D; // 'M'
-constexpr int kEscapeKey = 0x1B; // VK_ESCAPE
-constexpr int kMouseVk[3] = {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON};
+constexpr int kDefaultToggleKey = 0x4D; // 'M'（可在设置页更改，保存于 ui.json 的 editorKey）
+constexpr int kEscapeKey        = 0x1B; // VK_ESCAPE（固定用于关闭编辑器 / 取消捕获）
+constexpr int kMouseVk[3]       = {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON};
+
+std::atomic<bool> s_capturingKey{false};
+std::atomic<int>  s_capturedKey{0};
+
+bool isModifierKey(int vk) {
+    switch (vk) {
+    case VK_SHIFT:
+    case VK_LSHIFT:
+    case VK_RSHIFT:
+    case VK_CONTROL:
+    case VK_LCONTROL:
+    case VK_RCONTROL:
+    case VK_MENU:
+    case VK_LMENU:
+    case VK_RMENU:
+    case VK_LWIN:
+    case VK_RWIN:
+    case VK_CAPITAL:
+    case VK_NUMLOCK:
+    case VK_SCROLL:
+        return true;
+    default:
+        return false;
+    }
+}
 } // namespace
 
 ll::event::ListenerPtr InputHandler::s_keyListener;
@@ -50,9 +80,33 @@ void InputHandler::registerListeners() {
         int  keyCode = event.keyCode();
         bool isDown  = event.isDown();
 
+        // 设置页「更改快捷键」捕获中：吞掉下一次按键（Esc 取消；修饰键忽略；其余键作为新快捷键）
+        if (s_capturingKey.load(std::memory_order_relaxed)) {
+            if (isDown) {
+                event.cancel();
+                if (keyCode == kEscapeKey) {
+                    s_capturingKey.store(false, std::memory_order_relaxed);
+                    s_capturedKey.store(0, std::memory_order_relaxed);
+                } else if (!isModifierKey(keyCode)) {
+                    s_capturedKey.store(keyCode, std::memory_order_relaxed);
+                    s_capturingKey.store(false, std::memory_order_relaxed);
+                    diag::log("Input: captured editor hotkey 0x%02X", keyCode);
+                }
+            } else {
+                event.cancel();
+            }
+            return;
+        }
+
+        // 打开/关闭编辑器的快捷键：默认 M，可在设置页更改（ui.json editorKey）；Esc 固定可关闭
+        int toggleKey = UiTheme::getInstance().settings().editorKey;
+        if (toggleKey <= 0 || toggleKey >= 0xFF || toggleKey == kEscapeKey) {
+            toggleKey = kDefaultToggleKey;
+        }
+
         if (!open) {
             // 仅在游戏捕获鼠标时响应（避开聊天栏/原版 UI）
-            if (keyCode == kToggleKey) {
+            if (keyCode == toggleKey) {
                 bool mouseGrabbed = s_clientInstance && s_clientInstance->getMouseGrabbed();
                 if (isDown && mouseGrabbed) {
                     event.cancel();
@@ -66,13 +120,13 @@ void InputHandler::registerListeners() {
         if (isDown) event.cancel();
         if (!isDown) return;
 
-        // 文本框聚焦时 M/Esc 让给 ImGui：
-        //   M 正常输入字符（dia"m"ond）；Esc 先退出输入框（ImGui 处理），再按一次才关窗口
+        // 文本框聚焦时快捷键 / Esc 让给 ImGui：
+        //   比如默认 M 正常输入字符（dia"m"ond）；Esc 先退出输入框（ImGui 处理），再按一次才关窗口
         if (ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput) {
             return;
         }
 
-        if (keyCode == kToggleKey || keyCode == kEscapeKey) {
+        if (keyCode == toggleKey || keyCode == kEscapeKey) {
             closeEditor();
         }
     });
@@ -91,7 +145,63 @@ void InputHandler::registerListeners() {
     });
 }
 
+void InputHandler::beginKeyCapture() {
+    s_capturedKey.store(0, std::memory_order_relaxed);
+    s_capturingKey.store(true, std::memory_order_relaxed);
+}
+void InputHandler::cancelKeyCapture() {
+    s_capturingKey.store(false, std::memory_order_relaxed);
+    s_capturedKey.store(0, std::memory_order_relaxed);
+}
+bool InputHandler::isCapturingKey() { return s_capturingKey.load(std::memory_order_relaxed); }
+int  InputHandler::takeCapturedKey() { return s_capturedKey.exchange(0, std::memory_order_relaxed); }
+
+std::string InputHandler::keyDisplayName(int vk) {
+    if (vk >= 'A' && vk <= 'Z') return std::string(1, static_cast<char>(vk));
+    if (vk >= '0' && vk <= '9') return std::string(1, static_cast<char>(vk));
+    if (vk >= VK_F1 && vk <= VK_F12) return "F" + std::to_string(vk - VK_F1 + 1);
+    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) return "Num" + std::to_string(vk - VK_NUMPAD0);
+    switch (vk) {
+    case VK_SPACE: return "空格";
+    case VK_TAB: return "Tab";
+    case VK_RETURN: return "Enter";
+    case VK_BACK: return "Backspace";
+    case VK_INSERT: return "Insert";
+    case VK_DELETE: return "Delete";
+    case VK_HOME: return "Home";
+    case VK_END: return "End";
+    case VK_PRIOR: return "PageUp";
+    case VK_NEXT: return "PageDown";
+    case VK_LEFT: return "←";
+    case VK_UP: return "↑";
+    case VK_RIGHT: return "→";
+    case VK_DOWN: return "↓";
+    case VK_OEM_MINUS: return "-";
+    case VK_OEM_PLUS: return "=";
+    case VK_OEM_4: return "[";
+    case VK_OEM_6: return "]";
+    case VK_OEM_5: return "\\";
+    case VK_OEM_1: return ";";
+    case VK_OEM_7: return "'";
+    case VK_OEM_COMMA: return ",";
+    case VK_OEM_PERIOD: return ".";
+    case VK_OEM_2: return "/";
+    case VK_OEM_3: return "`";
+    case VK_MULTIPLY: return "Num*";
+    case VK_ADD: return "Num+";
+    case VK_SUBTRACT: return "Num-";
+    case VK_DIVIDE: return "Num/";
+    case VK_DECIMAL: return "Num.";
+    default: break;
+    }
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "按键 0x%02X", vk);
+    return buf;
+}
+
 void InputHandler::unregisterListeners() {
+    s_capturingKey.store(false, std::memory_order_relaxed);
+    s_capturedKey.store(0, std::memory_order_relaxed);
     auto& bus = ll::event::EventBus::getInstance();
     if (s_keyListener) {
         bus.removeListener<ll::event::KeyInputEvent>(s_keyListener);
@@ -176,6 +286,7 @@ void InputHandler::openEditor() {
 }
 
 void InputHandler::closeEditor() {
+    s_capturingKey.store(false, std::memory_order_relaxed);
     EditorWindow::getInstance().setOpen(false);
     restoreMouseState();
 }

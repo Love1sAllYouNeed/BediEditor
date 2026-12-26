@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <mutex>
+#include <string>
 
 namespace bedieditor {
 
@@ -20,6 +21,12 @@ public:
     static void feedIo();
 
     static void openEditor();
+    // ---- 编辑器快捷键捕获（设置页「更改快捷键」）----
+    static void        beginKeyCapture();
+    static void        cancelKeyCapture();
+    static bool        isCapturingKey();
+    static int         takeCapturedKey(); // 返回捕获到的 Win32 虚拟键码并清零；0=无/已取消
+    static std::string keyDisplayName(int vk);
     static void closeEditor();
 
     // 窗口关闭后的状态恢复（Esc/M/X 三路共用）：

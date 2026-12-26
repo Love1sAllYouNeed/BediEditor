@@ -1,5 +1,20 @@
 # 更新记录
 
+## v1.6.0 — 2026-12-26（NBT 树标签中文注解 + 可更改打开编辑器的快捷键）
+
+- **NBT 树形编辑标签中文注解**（参考 Minecraft Wiki《基岩版存档格式》实体 / 方块实体 / 物品格式，新增 `src/ui/NbtAnnotations.*`）：
+  - 每个标签旁显示灰色中文短注解（如 `Pos 坐标`、`Motion 速度`、`Inventory 物品栏`、`abilities 玩家能力`、`ActiveEffects 状态效果`、`Attributes 属性`、`Air 氧气值`、`LeashID 牵引者ID` 等）；悬停注解显示详细说明 + 来源。
+  - 上下文感知：列表元素/子字段按路径解析——`Pos/0..2` → X/Y/Z 坐标、`Motion/0..2` → 速度 dX/dY/dZ、`Inventory/#i` → 物品堆叠、`Attributes` → 属性条目、`Modifiers` → 修饰符、`ActiveEffects` → 效果条目（Id/Amplifier/Duration…）、`Offers/Recipes` → 交易条目、`ench` → 魔咒（id/lvl）、物品 `tag/display`、告示牌 `FrontText/BackText`、`Patterns` 等；覆盖玩家、实体共通、常见方块实体（箱子/熔炉/漏斗/告示牌/命令方块/蜂巢/旗帜/信标/酿造台/结构方块/试炼刷怪笼/宝库等）与物品字段。
+  - 工具栏新增「中文注解」开关（默认开，保存到 `ui.json` 的 `nbtZhAnnotations`）；未收录/未文档化标签不显示注解、不影响编辑；顶部提示与「关于」页补充说明。
+  - 实测（26.60 `witch` 副本，玩家 NBT）：`ActiveEffects [1] 状态效果`、`Air 氧气值 300`、`Armor [5] 盔甲`、`Attributes [8] 属性`、`DimensionId 维度ID 1`、`EnchantmentSeed 附魔种子`、`EnderChestInventory [27] 末影箱`、`HasSeenCredits 看过制作名单`、`Inventory [36] 物品栏`、`LeasherID 牵引者ID -1`、`Mainhand 主手物品`、`Pos [3] 坐标`（展开后 `#0 X坐标 645.183 / #1 Y坐标 67.615 / #2 Z坐标 120.411`）、`SpawnBlockPositionX/Y/Z 重生点方块`、`abilities (16) 玩家能力` 等；悬停 `状态效果` 显示详细说明与「参考：Minecraft Wiki《基岩版存档格式》…」。
+- **打开编辑器的快捷键可更改**（`设置 → 编辑器快捷键`）：
+  - 默认 M（0x4D），可在设置页点「更改快捷键」后按下新按键（字母、数字、F1–F12、方向键、符号等；Ctrl/Shift/Alt 等修饰键忽略；Esc 取消捕获），立即生效并保存到 `ui.json` 的 `editorKey`；「恢复默认 M」一键还原。
+  - Esc 仍固定可关闭编辑器；编辑器打开且文本框聚焦时快捷键让给输入框；关闭编辑器时自动取消未完成的捕获；捕获只在按下时生效，不影响原按键打开/关闭逻辑。
+  - 实测：捕获 F8 → 日志 `Input: captured editor hotkey 0x77` / `Settings: editor toggle key -> 0x77 (F8)`，ui.json `editorKey=119`；切换后 `M` 不再打开、`F8` 打开 / 关闭均正常、`Esc` 仍可关闭；点「恢复默认 M」后 `editorKey=77`，`M` 打开 / 关闭恢复正常。
+- **文档修正**：纠正前几轮全局替换版本号导致 INSTALL 历史说明错位（v1.5.3 的 44 缺陷 / v1.5.4 修复、v1.5.2/v1.5.3 撤回等恢复正确版本号）；README/INSTALL/关于页同步 v1.6.0 新功能与当前构建 SHA。
+- **验证环境**：26.60 `witch` 副本（下界）；测试世界 `BediT77=` 已删（26.60 25 个、26.51 9 个）；26.60 ui.json 已恢复用户 19:56 备份布局；`witch` 本体未动；临时脚本/截图清理；26.51 未实机（同源代码已编译通过）。1.5.3 目录站置顶问题：GitHub 最新已是 v1.6.0；LeviMC 目录站仍为 13:43 静态索引（自动 discover 至今未再运行），无法手动触发，待其自动重建后置顶最新 Release。
+
+
 ## v1.5.6 — 2026-12-26（下界地图/HSA 改为以玩家高度为准；长状态文字自动换行；多窗口下拉复测通过）
 
 - **下界地图/HSA 以玩家高度为准**（用户反馈 v1.5.5 后地图仍显示 y=111 天花板/`以玩家高度为准吧`）：

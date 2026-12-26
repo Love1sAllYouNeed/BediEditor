@@ -1,5 +1,7 @@
 #include "ui/SettingsPanel.h"
 
+#include "diag/Log.h"
+#include "helper/InputHandler.h"
 #include "ui/UiHints.h"
 #include "ui/EditorWindow.h"
 #include "ui/UiTheme.h"
@@ -307,6 +309,44 @@ void SettingsPanel::draw() {
         if (!master) ImGui::EndDisabled();
     }
 
+    // ---- 编辑器快捷键 ----
+    {
+        char const* const keyDesc =
+            "打开 / 关闭编辑器的按键（默认 M）；Esc 固定可关闭编辑器。点「更改快捷键」后按下新按键（字母、数字、F1–F12、方向键、符号等均可；"
+            "Ctrl/Shift/Alt 等修饰键会被忽略；Esc 取消捕获）。保存到 ui.json 的 editorKey，重启后保留。";
+        hints::section("编辑器快捷键", keyDesc);
+        int const cap = InputHandler::takeCapturedKey();
+        if (cap != 0) {
+            s.editorKey = cap;
+            changed     = true;
+            diag::log("Settings: editor toggle key -> 0x%02X (%s)", cap, InputHandler::keyDisplayName(cap).c_str());
+        }
+        bool const capturing = InputHandler::isCapturingKey();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("打开/关闭编辑器：");
+        ImGui::SameLine();
+        if (capturing) {
+            ImGui::TextColored(theme.accent(), "请按下新按键…（Esc 取消）");
+        } else {
+            ImGui::TextColored(theme.accent(), "%s", InputHandler::keyDisplayName(s.editorKey).c_str());
+        }
+        ImGui::SameLine();
+        if (!capturing) {
+            if (ImGui::Button("更改快捷键")) InputHandler::beginKeyCapture();
+            hints::tipLast(keyDesc);
+        } else {
+            if (ImGui::Button("取消捕获")) InputHandler::cancelKeyCapture();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("恢复默认 M")) {
+            s.editorKey = 0x4D;
+            InputHandler::cancelKeyCapture();
+            changed = true;
+        }
+        hints::tipLast("恢复默认快捷键 M（0x4D）");
+        if (hints::inlineDesc()) ImGui::TextDisabled("%s", keyDesc);
+    }
+
     // ---- 预览 ----
     ImGui::SeparatorText("预览");
     ImGui::BeginChild("##themePreview", ImVec2(0.0f, 104.0f), ImGuiChildFlags_Borders);
@@ -338,10 +378,10 @@ void SettingsPanel::draw() {
         theme.resetDefaults();
         changed = false;
     }
-    hints::tipLast("默认：深色 · 靛蓝 · 胶囊导航 · 精简描述 · 18 px · 背景 94% · 提示框 96% · 群系列表 180 px · 动画全开");
+    hints::tipLast("默认：深色 · 靛蓝 · 胶囊导航 · 精简描述 · 18 px · 背景 94% · 提示框 96% · 群系列表 180 px · 动画全开 · 快捷键 M · NBT 中文注解开");
     if (hints::inlineDesc()) {
         ImGui::SameLine();
-        ImGui::TextDisabled("默认：深色 · 靛蓝 · 胶囊导航 · 精简描述 · 18 px · 背景 94%% · 提示框 96%% · 动画全开");
+        ImGui::TextDisabled("默认：深色 · 靛蓝 · 胶囊导航 · 精简描述 · 18 px · 背景 94%% · 提示框 96%% · 动画全开 · 快捷键 M · NBT 中文注解开");
     }
     ImGui::SameLine();
     if (ImGui::SmallButton("关于界面设置")) {
@@ -359,7 +399,9 @@ void SettingsPanel::draw() {
             "地图内左右键可在「地图操作」里互换（仅地图内）：选区移动 = Ctrl+Shift 或 Ctrl+Alt + 选择键按住选区拖动；"
 
             "「页面描述与提示」可切换“保留文字描述 / 精简为悬停提示”，并单独调整提示框背景不透明度；"
-            "群系列表高度可在「群系」页拖动分隔条或在本页「布局」里调整；经典页签的排序与独立窗口位置/大小会随 ui.json 持久化。"
+            "群系列表高度可在「群系」页拖动分隔条或在本页「布局」里调整；经典页签的排序与独立窗口位置/大小会随 ui.json 持久化；"
+            "「编辑器快捷键」可把打开/关闭编辑器的按键从默认 M 改成其它键（Esc 始终可关闭）；"
+            "NBT 树标签旁的中文注解参考 Minecraft Wiki《基岩版存档格式》（实体 / 方块实体 / 物品格式），可在 NBT 工具栏用「中文注解」开关。"
         );
         ImGui::PopTextWrapPos();
         ImGui::EndPopup();

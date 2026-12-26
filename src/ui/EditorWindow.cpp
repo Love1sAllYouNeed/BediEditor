@@ -90,7 +90,7 @@ void EditorWindow::draw() {
     // 主窗口不可见（折叠）时跳过本帧主窗口内容；独立页签窗口仍在下面继续绘制
     if (visible) {
         if (ImGui::BeginMenuBar()) {
-            ImGui::TextUnformatted("BediEditor 1.5.6");
+            ImGui::TextUnformatted("BediEditor 1.6.0");
             ImGui::EndMenuBar();
         }
 
@@ -635,7 +635,7 @@ void EditorWindow::drawInspectorTab() {
 }
 
 void EditorWindow::drawAboutTab() {
-    ImGui::TextUnformatted("BediEditor 1.5.6");
+    ImGui::TextUnformatted("BediEditor 1.6.0");
     ImGui::TextUnformatted("游戏内世界编辑器（LeviLamina Client），功能对齐 BedrockMap。");
     ImGui::Separator();
 
@@ -806,6 +806,8 @@ ImGui::TextWrapped(
             "实体列表为附近 64 格内实体（含玩家）；可传送 / 移除（玩家不可传送 / 移除）、编辑实体 / 玩家 NBT（树形编辑或 SNBT 文本）。"
             "玩家 NBT 直接写回服务端玩家实体，修改不当可能掉线 / 异常，改前可先导出备份；保存时游戏会规范化部分字段，回读可能与写入略有差异（正常）。"
             "NBT 树：右键点选 / 按住右键拖动多选，松开弹出菜单（复制 / 剪切 / 删除 / 粘贴 / 替换 / 导出片段 / 导入片段）；"
+            "标签旁显示中文注解（参考 Minecraft Wiki《基岩版存档格式》的实体 / 方块实体 / 物品格式：Pos 坐标、Motion 速度、Inventory 物品栏、"
+            "abilities 玩家能力、ActiveEffects 状态效果、Attributes 属性、方块实体/物品字段等），悬停注解看详细说明，工具栏「中文注解」可开关；"
             "Byte 标签为数字输入框；「添加子标签…」可加任意类型子标签；片段保存在 mods/BediEditor/snippets/。"
             "建议在每次编辑前先点「重新读取」一次：NBT 可能被游戏或其它操作改动，用旧数据写入会覆盖这些改动；"
             "各 NBT 编辑界面（树形 / SNBT）顶部都有该提示。"
@@ -831,7 +833,7 @@ ImGui::TextWrapped(
             "再 Ctrl+V 粘贴到输入框。"
         );
         ImGui::TextWrapped(
-            "快捷键：M 打开 / 关闭编辑器。地图：左键拖动平移、滚轮缩放、右键点选方块、右键双击选整区块、"
+            "快捷键：默认 M 打开 / 关闭编辑器（可在「设置 → 编辑器快捷键」更改；Esc 固定可关闭）。地图：左键拖动平移、滚轮缩放、右键点选方块、右键双击选整区块、"
             "右键拖动框选（Shift 加选、Alt 减选）、Ctrl+右键拖动加选框（+Alt 减选框）、Ctrl+右键单击多选。"
             "NBT 树：右键点选 / 按住右键拖动多选，松开弹出菜单。"
         );
@@ -840,8 +842,9 @@ ImGui::TextWrapped(
     if (ImGui::CollapsingHeader("参考与致谢", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::TextWrapped(
             "参考：bedrock-dev/BedrockMap（功能与格式）、bedrock-level（LevelDB / HSA / mcstructure 格式）、"
-            "CoralFans-Dev/CoralMap（DX11 / ImGui 接入，CC0）、LeviLamina（加载器）。"
-            "BediEditor 1.5.6，MIT 许可。"
+            "CoralFans-Dev/CoralMap（DX11 / ImGui 接入，CC0）、LeviLamina（加载器）；"
+            "NBT 标签中文注解参考 Minecraft Wiki《基岩版存档格式》（实体格式 / 方块实体格式 / 物品格式）。"
+            "BediEditor 1.6.0，MIT 许可。"
         );
     }
 }
