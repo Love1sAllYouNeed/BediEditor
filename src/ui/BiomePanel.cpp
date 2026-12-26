@@ -111,12 +111,13 @@ void BiomePanel::draw() {
     ops::BiomeProbe pr = ops::biomeProbe();
     if (pk.valid) {
         if (pr.valid && pr.x == pk.x && pr.y == pk.y && pr.z == pk.z) {
+            std::string const prDisp = ops::biomeDisplayName(pr.name);
             ImGui::Text(
                 "选中方块 (%d, %d, %d) 当前群系： %s（id %d）",
                 pr.x,
                 pr.y,
                 pr.z,
-                pr.name.c_str(),
+                prDisp.c_str(),
                 pr.biomeId
             );
         } else {
@@ -143,12 +144,12 @@ void BiomePanel::draw() {
     ImGui::InputText("搜索群系", s_search, sizeof(s_search));
     if (hints::inlineDesc()) {
         ImGui::SameLine();
-        ImGui::TextDisabled("（共 %zu 个；按名称或 id 过滤）", list.size());
+        ImGui::TextDisabled("（共 %zu 个；按中文名 / 英文名 / id 过滤）", list.size());
     } else {
-        hints::tipLast("按名称或 id 过滤；列表高度可拖动列表下方分隔条调整");
+        hints::tipLast("按中文名 / 英文名 / id 过滤；列表高度可拖动列表下方分隔条调整");
         ImGui::SameLine();
-        std::string const searchHint = "按名称或 id 过滤；共 " + std::to_string(list.size())
-                                     + " 个群系。\n列表高度：拖动列表下方分隔条调整（也可在设置页 → 布局 → 群系列表高度）。";
+        std::string const searchHint = "按中文名 / 英文名 / id 过滤；共 " + std::to_string(list.size())
+                                     + " 个群系（中文译名参照 MCWiki「生物群系/ID/基岩版」）。\n列表高度：拖动列表下方分隔条调整（也可在设置页 → 布局 → 群系列表高度）。";
         hints::hintIcon(searchHint.c_str(), "##biomeSearchHint");
     }
 
@@ -161,7 +162,10 @@ void BiomePanel::draw() {
     for (auto const& b : list) {
         std::string const low   = toLower(b.name);
         std::string const idStr = std::to_string(b.id);
-        if (!query.empty() && low.find(query) == std::string::npos && idStr.find(query) == std::string::npos) continue;
+        if (!query.empty() && low.find(query) == std::string::npos && b.zh.find(query) == std::string::npos
+            && idStr.find(query) == std::string::npos) {
+            continue;
+        }
         ++shown;
         ImGui::PushID(b.id);
         ImVec4 const col(
@@ -177,9 +181,16 @@ void BiomePanel::draw() {
             ImVec2(16.0f, 16.0f)
         );
         ImGui::SameLine();
-        char label[160];
-        std::snprintf(label, sizeof(label), "%3d  %s", b.id, b.name.c_str());
+        char label[200];
+        if (!b.zh.empty()) {
+            std::snprintf(label, sizeof(label), "%3d  %s  %s", b.id, b.zh.c_str(), b.name.c_str());
+        } else {
+            std::snprintf(label, sizeof(label), "%3d  %s", b.id, b.name.c_str());
+        }
         if (ImGui::Selectable(label, b.id == s_selectedId)) s_selectedId = b.id;
+        if (ImGui::IsItemHovered()) {
+            hints::tooltip("中文译名参考 MCWiki「生物群系/ID/基岩版」；目标群系以英文 ID 与游戏内群系对应。");
+        }
         ImGui::PopID();
     }
     if (list.empty()) {
@@ -220,16 +231,17 @@ void BiomePanel::draw() {
     }
 
     std::string targetName = "（未选择）";
-    if (s_selectedId >= 0) targetName = ops::biomeName(s_selectedId);
+    if (s_selectedId >= 0) targetName = ops::biomeDisplayName(ops::biomeName(s_selectedId));
     ImGui::Text("目标群系： %s（id %d）", targetName.c_str(), s_selectedId);
 
-    static bool s_includeUnloaded = true;
-    ImGui::Checkbox("同时修改未加载区块（直接改写 LevelDB 的 Data3D / Data2D）", &s_includeUnloaded);
-    hints::tipLast("勾选后连未加载区块也改写（直接写 LevelDB 的 Data3D/Data2D）；不勾选时只改已加载区块（改内存 + 存盘）。");
-    if (hints::inlineDesc()) {
-        ImGui::SameLine();
-        ImGui::TextDisabled("（已加载区块：改内存 + 存盘）");
-    }
+    static bool s_includeUnloaded = false;
+    ImGui::Checkbox("同时修改未加载区块（仅已保存过群系数据的区块；新区域无效）", &s_includeUnloaded);
+    hints::tipLast(
+        "玩家未加载的区块（地图「加载范围」绿色范围外）无法可靠修改：没有存档数据的新区域直接写 DB 不会生效，也不会采用内存强制加载/覆写；"
+        "不勾选时未加载区块直接跳过。仅当未加载区块在 DB 里已有群系数据（以前加载/保存过）时，勾选后才尝试 raw 改写。\n"
+        "请优先在地图「加载范围」内选择可加载区块。"
+    );
+    hints::descLine("未加载区块不会生效（地图「加载范围」外）；只有服务端已加载区块（绿色范围内）可修改。");
 
     bool const canApplyQt = sel.valid && s_selectedId >= 0 && !st.running;
     if (!canApplyQt) ImGui::BeginDisabled();
@@ -237,10 +249,13 @@ void BiomePanel::draw() {
         ops::requestBiomeFill(ops, s_selectedId, w.dimId, s_includeUnloaded);
     }
     if (!canApplyQt) ImGui::EndDisabled();
-    hints::tipLast("将选区每一列的整列群系（所有 Y）改为目标群系；重新加载区块 / 重进世界后生效。");
+    hints::tipLast(
+        "将选区每一列的整列群系（所有 Y）改为目标群系；仅地图「加载范围」内（服务端已加载）的区块会立即写回并生效，"
+        "范围外/未保存过数据的区块不会生效；退出重进（或重新加载区块）后地形颜色等更新。"
+    );
     if (hints::inlineDesc()) {
         ImGui::SameLine();
-        ImGui::TextDisabled("（整列所有 Y；重新加载区块 / 重进世界后生效）");
+        ImGui::TextDisabled("（整列所有 Y；仅已加载区块生效；重新加载区块 / 重进世界后生效）");
     }
 
     ImGui::Separator();

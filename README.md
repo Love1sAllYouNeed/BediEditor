@@ -10,7 +10,7 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 
 > 本项目是非官方社区模组，与 Mojang / Microsoft / LiteLDev 无关。修改世界数据前请先备份存档。
 >
-> 仓库账号已由 `damnminecraftxyzxyzxyz-ship-it` 改名为 `Love1sAllYouNeed`（GitHub 旧链接自动重定向）。**自 v1.5.0 起 lip 包 ID 与资源页地址迁移到新用户名** `github.com/Love1sAllYouNeed/BediEditor`；**1.0.1–1.4.0 历史版本也已于 2026-12-25 统一归档到新 ID 下（资源页版本列表 1.0.1–1.5.1）；旧 ID 页不再保留（旧地址链接失效）**。之前用旧 ID 安装的用户请安装新 ID 的 v1.5.0+。
+> 仓库账号已由 `damnminecraftxyzxyzxyz-ship-it` 改名为 `Love1sAllYouNeed`（GitHub 旧链接自动重定向）。**自 v1.5.0 起 lip 包 ID 与资源页地址迁移到新用户名** `github.com/Love1sAllYouNeed/BediEditor`；**1.0.1–1.4.0 历史版本也已于 2026-12-25 统一归档到新 ID 下（资源页版本列表 1.0.1–1.5.2）；旧 ID 页不再保留（旧地址链接失效）**。之前用旧 ID 安装的用户请安装新 ID 的 v1.5.0+。
 >
 > 仓库：<https://github.com/Love1sAllYouNeed/BediEditor> ・发布包与更新记录见 [Releases](https://github.com/Love1sAllYouNeed/BediEditor/releases) 与 [CHANGELOG.md](CHANGELOG.md)。
 >
@@ -22,11 +22,11 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 
 | 分支 | lip 变体 | Minecraft | LeviLamina Client | 发布包（Releases） |
 |---|---|---|---|---|
-| `main`（本分支） | `""`（默认）、`26_60` | 1.26.60.x | 26.60.x（≥26.60.8） | `BediEditor-v1.5.1-mc1.26.60-ll26.60.x.zip` |
-| [`mc-1.26.51`](https://github.com/Love1sAllYouNeed/BediEditor/tree/mc-1.26.51) | `26_51` | 1.26.51.x | 26.51.9 | `BediEditor-v1.5.1-mc1.26.51-ll26.51.9.zip` |
+| `main`（本分支） | `""`（默认）、`26_60` | 1.26.60.x | 26.60.x（≥26.60.8） | `BediEditor-v1.5.2-mc1.26.60-ll26.60.x.zip` |
+| [`mc-1.26.51`](https://github.com/Love1sAllYouNeed/BediEditor/tree/mc-1.26.51) | `26_51` | 1.26.51.x | 26.51.9 | `BediEditor-v1.5.2-mc1.26.51-ll26.51.9.zip` |
 
 - 两个分支的源码只差 2 个文件（客户端钩子入口、`BlockType::mMaterial` 兼容）；工程、构建命令与文档结构完全相同。
-- 两个构建共用同一个版本标签（如 `v1.5.1`，两个 zip 在同一个 Release 中）；26.51 的差异说明、离线数据核对与实机验证清单见 [`mc-1.26.51` 分支的 `docs/PORTING-26.51.md`](https://github.com/Love1sAllYouNeed/BediEditor/blob/mc-1.26.51/docs/PORTING-26.51.md)。
+- 两个构建共用同一个版本标签（如 `v1.5.2`，两个 zip 在同一个 Release 中）；26.51 的差异说明、离线数据核对与实机验证清单见 [`mc-1.26.51` 分支的 `docs/PORTING-26.51.md`](https://github.com/Love1sAllYouNeed/BediEditor/blob/mc-1.26.51/docs/PORTING-26.51.md)。
 
 ## 安装
 
@@ -57,7 +57,7 @@ lip install github.com/Love1sAllYouNeed/BediEditor#26_51      # 变体 26_51：1
 - 变体：`""`（默认）与 `26_60` = 1.26.60 / LL `>=26.60.8 <26.61.0`；`26_51` = 1.26.51 / LL `26.51.*`（依赖 `LeviLamina#client`）；
 - 资产为各 Release 里的同名 zip（`type = "zip"`，`place` 到 `mods/BediEditor/`）；`[info] tags = ["utility", "management"]`，图标 `logo.png`；
 - 收录：已通过 PR #179 收录；PR #180 把 [`repos.txt`](https://github.com/LiteLDev/liteldev.github.io/blob/main/content/mods/repos.txt) 行更新为 `Love1sAllYouNeed/BediEditor`。
-  **包 ID 迁移与历史版本归档已生效（2026-12-25，无需再提 PR）**：新 ID（`github.com/Love1sAllYouNeed/BediEditor`）是唯一正式条目，**1.0.1–1.5.1 全部版本统一列在新页**（1.0.1–1.4.0 旧标签已改到新 ID 并重新打 tag）；旧 ID 页不再保留（旧地址链接失效）。Launcher 搜索/资源页显示新 ID 的完整版本列表。
+  **包 ID 迁移与历史版本归档已生效（2026-12-25，无需再提 PR）**：新 ID（`github.com/Love1sAllYouNeed/BediEditor`）是唯一正式条目，**1.0.1–1.5.2 全部版本统一列在新页**（1.0.1–1.4.0 旧标签已改到新 ID 并重新打 tag）；旧 ID 页不再保留（旧地址链接失效）。Launcher 搜索/资源页显示新 ID 的完整版本列表。
 
 ## 功能一览
 
@@ -70,12 +70,14 @@ lip install github.com/Love1sAllYouNeed/BediEditor#26_51      # 变体 26_51：1
   选区由矩形加 / 减按顺序合成，可拼出任意直角多边形 / 带洞区域，
   选中区域高亮并沿真实轮廓画流动虚线，减选实时挖掉区域；方块变化实时刷新；悬停显示坐标 / 群系 / 方块名。
   地图工具栏有「清除选区」与**「清除多选（N）」**（一键清除全部橙色多选方块；区块页 HSA 区也有「清除多选」）。
+  地图工具栏还有**「加载范围」开关**（默认开）：用绿色边界 + 淡绿高亮标出**玩家可加载 / 可编辑的区块**（服务端已加载，以玩家为中心；范围随玩家位置与渲染/模拟距离设置变化，参考 MCWiki——模拟距离主要控制 tick，渲染距离控制可见/加载范围；以服务端实际已加载为准），范围外压暗、无法修改群系；不采用内存强制加载/覆写。
+  悬停信息条显示中文群系名 + 英文 ID（参照 MCWiki 基岩版群系 ID 表）。
   设置 →「地图操作」可开关**左右键功能互换（仅地图内）**：开启后左键 = 选取/框选/移动选区，右键拖动 = 平移地图。
-- **群系**：地图选中列读取群系；选目标群系后把选区覆盖列的整列群系改为目标群系
-  （已加载区块：`LevelChunk::_setBiome` 改内存 + 直接写回 LevelDB 的 Data3D/Data2D 并回读校验——`saveLiveChunk` 实测不落盘群系，已修复；
-  DB 里还没有 Data3D 的新生成区块用内存 `serializeBiomes()` 现场生成 Data3D 写入，不再依赖游戏退出保存；
-  空子区块 0xFF 统一归一化为原群系（避免加载器拒绝整块 Data3D），写入后做「表层 + 顶层」校验与 6 次延迟复核防止并发保存覆盖；
-  未加载区块直接改写 LevelDB 的 Data3D/Data2D 群系数据），可勾选「同时修改未加载区块」。写后需退出重进（或重载区块）生效，编辑器顶部有提示。
+- **群系**：地图选中列读取群系；群系列表带**中文译名**（参照 [MCWiki「生物群系/ID/基岩版」](https://zh.minecraft.wiki/w/%E7%94%9F%E7%89%A9%E7%BE%A4%E7%B3%BB/ID/%E5%9F%BA%E5%B2%A9%E7%89%88)，显示为「中文名 + 英文 ID」），可按中文名 / 英文名 / id 搜索；选目标群系后把选区覆盖列的整列群系改为目标群系。
+  - 只有**服务端已加载区块**（地图「加载范围」绿色范围内）能修改；范围随玩家位置与加载设置变化（参考 MCWiki：模拟距离主要控制 tick，渲染距离控制可见/加载；以服务端实际已加载为准）。范围外 / 未加载区块不会生效，也不做内存强制加载/覆写。
+  - 已加载区块：`LevelChunk::_setBiome` 改内存 + 直接写回 LevelDB 的 Data3D/Data2D 并回读校验（`saveLiveChunk` 实测不落盘群系，已修复）；DB 里还没有 Data3D 的新生成区块用内存 `serializeBiomes()` 现场生成 Data3D 写入，不再依赖游戏退出保存；空子区块 0xFF 统一归一化为原群系（避免加载器拒绝整块 Data3D），写入后做「表层 + 顶层」校验与 6 次延迟复核防止并发保存覆盖。
+  - 未加载区块：默认不勾选「同时修改未加载区块」（未加载区块直接跳过）；仅当 DB 里已有该区块群系数据（以前加载/保存过）时，勾选后才尝试 raw 改写；未保存过数据的新区域不会生效（结果中会提示）。
+  - 写后需退出重进（或重载区块）生效，编辑器顶部有提示。
 - **HSA（结构刷怪点）**：读取 / 扫描 / 单点新增（地图右键选点）/ Ctrl+右键多点批量 / 整区块批量 / 区块复制粘贴含 HSA；
   只写 LevelDB 区块键 57（与 BedrockMap 格式一致），写后需退出重进生效。
 - **区块**：地图选区块 → 复制 / 粘贴（方块、方块实体、HSA）。

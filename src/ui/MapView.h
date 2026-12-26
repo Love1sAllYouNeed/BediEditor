@@ -56,6 +56,8 @@ public:
     void  setShowCoords(bool v) { mShowCoords = v; }
     bool  showBiomeColors() const { return mShowBiomeColors; }
     void  setShowBiomeColors(bool v) { mShowBiomeColors = v; }
+    bool  showLoadRange() const { return mShowLoadRange; }
+    void  setShowLoadRange(bool v) { mShowLoadRange = v; }
 
     struct Picked {
         bool valid = false;
@@ -177,6 +179,7 @@ private:
     bool mShowGrid        = true;
     bool mShowCoords      = true;
     bool mShowBiomeColors = false;
+    bool mShowLoadRange   = true; // 可加载/可编辑范围（服务端已加载区块）叠加层；可开关
 
     // 选区状态
     SelMode mSelMode = SelMode::Replace;
