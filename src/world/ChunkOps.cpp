@@ -32,8 +32,10 @@
 #include <mc/world/level/levelgen/v1/HardcodedSpawnAreaType.h>
 #include <mc/world/level/storage/DBStorage.h>
 #include <mc/world/level/storage/db_helpers/Category.h>
+#include <mc/util/IDataOutput.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -45,6 +47,7 @@
 #include <mutex>
 #include <unordered_map>
 #include <utility>
+
 
 namespace bedieditor::ops {
 
@@ -2184,37 +2187,99 @@ bool encodeData3dBiomes(
     return true;
 }
 
+// ---- 内存群系 → Data3D 序列化（新生成 / 尚未存盘区块也能立即写回 LevelDB）----
+// serializeBiomes() 输出的群系字节与游戏自己保存 Data3D 时一致（实测 26.51：新生成区块被游戏保存后的
+// payload = 512 字节高度图 + 同一段群系字节）；这里只捕获 writeByte / writeBytes / writeInt 等调用。
+class BiomeBytesOut : public ::IDataOutput {
+public:
+    std::string buf;
+    void writeString(::std::string_view v) override { writeLongString(v); }
+    void writeLongString(::std::string_view v) override {
+        writeInt(static_cast<int>(v.size()));
+        buf.append(v.data(), v.size());
+    }
+    void writeFloat(float v) override { buf.append(reinterpret_cast<char const*>(&v), 4); }
+    void writeDouble(double v) override { buf.append(reinterpret_cast<char const*>(&v), 8); }
+    void writeByte(char v) override { buf.push_back(v); }
+    void writeShort(short v) override { buf.append(reinterpret_cast<char const*>(&v), 2); }
+    void writeInt(int v) override { buf.append(reinterpret_cast<char const*>(&v), 4); }
+    void writeLongLong(int64 v) override { buf.append(reinterpret_cast<char const*>(&v), 8); }
+    void writeBytes(void const* data, uint64 bytes) override {
+        buf.append(static_cast<char const*>(data), static_cast<size_t>(bytes));
+    }
+};
+
+// 把 Data3D payload 中选中的列改成 targetId（整列所有 Y 层），自检后返回是否成功。
+// 关键：空子区块（0xFF，解码为 255=kBiomeNone）一旦被写入选中列，其余列不能保留 255——
+// 实测游戏加载器不接受“调色板里混有 255”的 Data3D（会把整个区块群系回退成默认沙漠）。
+// 因此每列取原数据里最高的非空群系作为回退值（整列都空则用目标群系），把 255 填成真实群系。
+bool applyTargetToData3d(std::string const& inPayload, uint8_t const* selectedCols, int targetId, std::string& out) {
+    if (inPayload.size() < 512) return false;
+    std::vector<std::vector<int>> layers;
+    if (!decodeData3dBiomes(inPayload, layers) || layers.empty()) return false;
+    bool anySel = false;
+    for (int i = 0; i < 256; ++i) {
+        if (selectedCols[i]) {
+            anySel = true;
+            break;
+        }
+    }
+    if (!anySel) return false;
+    std::array<int, 256> fallback{};
+    for (int i = 0; i < 256; ++i) {
+        int f = targetId;
+        for (int y = static_cast<int>(layers.size()) - 1; y >= 0; --y) {
+            if (layers[y][i] != kBiomeNone) {
+                f = layers[y][i];
+                break;
+            }
+        }
+        fallback[i] = f;
+    }
+    for (auto& layer : layers) {
+        for (int i = 0; i < 256; ++i) {
+            if (selectedCols[i]) layer[i] = targetId;
+            else if (layer[i] == kBiomeNone) layer[i] = fallback[i];
+        }
+    }
+    if (!encodeData3dBiomes(inPayload, layers, out)) return false;
+    std::vector<std::vector<int>> verify;
+    if (!decodeData3dBiomes(out, verify) || verify.size() != layers.size()) return false;
+    for (size_t y = 0; y < layers.size(); ++y) {
+        for (int i = 0; i < 256; ++i) {
+            if (verify[y][i] != layers[y][i]) return false;
+        }
+    }
+    return true;
+}
+
+// 用已加载区块当前内存里的群系生成完整 Data3D payload：512 字节高度图 + serializeBiomes()。
+// 仅 3D 群系区块（现代世界）；2D 旧区块返回 false（仍走 Data2D 的直接改写）。
+bool buildLiveData3d(LevelChunk& chunk, int cx, int cz, int dim, std::string& payload) {
+    if (!chunk.mUse3DBiomeMaps) return false;
+    BiomeBytesOut out;
+    chunk.serializeBiomes(out);
+    if (out.buf.empty()) return false;
+    payload.clear();
+    std::string raw3d;
+    auto const  db = ll::service::getDBStorage();
+    if (db && db->loadData(chunkDbKey(cx, cz, dim, 43), raw3d, DBHelpers::Category::Chunk) && raw3d.size() >= 512) {
+        payload.assign(raw3d, 0, 512); // 已有高度图原样保留
+    } else {
+        payload.assign(reinterpret_cast<char const*>(chunk.mHeightmap.get().data()), 512); // 新区块：用区块自身高度图
+    }
+    payload += out.buf;
+    return true;
+}
+
 // 直接改写 LevelDB 里该区块的群系数据。返回 0=没有群系数据，1=改了 Data3D，2=改了 Data2D，-1=失败
 int editRawBiomeDb(int cx, int cz, int dim, uint8_t const* selectedCols, int targetId) {
     auto db = ll::service::getDBStorage();
     if (!db) return -1;
     std::string raw3d;
     if (db->loadData(chunkDbKey(cx, cz, dim, 43), raw3d, DBHelpers::Category::Chunk) && raw3d.size() >= 512) {
-        std::vector<std::vector<int>> layers;
-        if (!decodeData3dBiomes(raw3d, layers)) return -1;
-        for (auto& layer : layers) {
-            for (int i = 0; i < 256; ++i) {
-                if (selectedCols[i]) layer[i] = targetId;
-            }
-        }
         std::string out;
-        if (!encodeData3dBiomes(raw3d, layers, out)) return -1;
-        // 自检：重新解码，确认编码正确且每层与目标一致（避免写坏 Data3D）
-        {
-            std::vector<std::vector<int>> verify;
-            if (!decodeData3dBiomes(out, verify) || verify.size() != layers.size()) {
-                diag::log("Biome raw: Data3D re-encode self-check failed chunk (%d,%d)", cx, cz);
-                return -1;
-            }
-            for (size_t y = 0; y < layers.size(); ++y) {
-                for (int i = 0; i < 256; ++i) {
-                    if (verify[y][i] != layers[y][i]) {
-                        diag::log("Biome raw: Data3D verify mismatch chunk (%d,%d) layer %zu col %d", cx, cz, y, i);
-                        return -1;
-                    }
-                }
-            }
-        }
+        if (!applyTargetToData3d(raw3d, selectedCols, targetId, out)) return -1;
         db->saveData(chunkDbKey(cx, cz, dim, 43), std::move(out), DBHelpers::Category::Chunk);
         return 1;
     }
@@ -2248,13 +2313,178 @@ int rawDbBiomeAt(int cx, int cz, int dim, int colIdx, int rel) {
     return -1;
 }
 
+// ---- 群系写后延迟复核（防止游戏并发保存把旧群系覆盖回 DB）----
+// 新生成区块在填充时，游戏自身的初始保存可能仍在进行/随后才发生：若它序列化的是填充前的旧状态并在
+// 我们写入 DB 之后落盘，DB 会被覆盖回旧群系，而脏标记又不保证再次保存 → 退出重进后部分区块没变。
+// 因此填充后登记延迟复核：若 DB 抽样列不是目标群系、区块仍加载且内存仍是目标群系，就用内存重新序列化并重写。
+struct BiomeRecheck {
+    int                     cx = 0, cz = 0, dim = 0;
+    int                     targetId = 0;
+    int                     colIdx = 0, sampleRel = 0;
+    int                     attempts = 0;
+    std::array<uint8_t, 32> selBits{};
+    Clock::time_point       due{};
+};
+
+constexpr int kBiomeRecheckAttempts = 6;
+std::vector<BiomeRecheck> gBiomeRechecks;
+std::mutex                gBiomeRecheckMtx;
+
+std::chrono::milliseconds biomeRecheckDelay(int remaining) {
+    static int const delaysMs[] = {700, 1200, 2000, 3500, 6000, 10000};
+    int const         idx        = std::clamp(kBiomeRecheckAttempts - remaining, 0, 5);
+    return std::chrono::milliseconds(delaysMs[idx]);
+}
+
+void addBiomeRecheck(int cx, int cz, int dim, int targetId, int colIdx, int sampleRel, uint8_t const* sel) {
+    BiomeRecheck rc;
+    rc.cx        = cx;
+    rc.cz        = cz;
+    rc.dim       = dim;
+    rc.targetId  = targetId;
+    rc.colIdx    = colIdx;
+    rc.sampleRel = sampleRel;
+    rc.attempts  = kBiomeRecheckAttempts;
+    for (int i = 0; i < 256; ++i) {
+        if (sel[i]) rc.selBits[i >> 3] = static_cast<uint8_t>(rc.selBits[i >> 3] | (1u << (i & 7)));
+    }
+    rc.due = Clock::now() + biomeRecheckDelay(rc.attempts);
+    std::lock_guard<std::mutex> lock(gBiomeRecheckMtx);
+    for (auto& it : gBiomeRechecks) {
+        if (it.cx == cx && it.cz == cz && it.dim == dim) {
+            it = rc;
+            return;
+        }
+    }
+    if (gBiomeRechecks.size() >= 64) gBiomeRechecks.erase(gBiomeRechecks.begin());
+    gBiomeRechecks.push_back(rc);
+}
+
+void processBiomeRechecks() {
+    if (!world().inWorld) {
+        bool had = false;
+        {
+            std::lock_guard<std::mutex> lock(gBiomeRecheckMtx);
+            had = !gBiomeRechecks.empty();
+            gBiomeRechecks.clear();
+        }
+        if (had) diag::log("Biome recheck: cleared (left world)");
+        return;
+    }
+    if (gJob.kind != JobKind::None) return;
+    std::vector<BiomeRecheck> due;
+    {
+        std::lock_guard<std::mutex> lock(gBiomeRecheckMtx);
+        auto const                  now = Clock::now();
+        for (auto it = gBiomeRechecks.begin(); it != gBiomeRechecks.end();) {
+            if (now >= it->due) {
+                due.push_back(*it);
+                it = gBiomeRechecks.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+    if (due.empty()) return;
+
+    constexpr int kTopRel = 383; // 最高一层（Y=319）：用于确认“整列”都在 DB 里（空层/旧数据能被发现）
+    BlockSource*  region  = currentServerRegion();
+    auto const    db      = ll::service::getDBStorage();
+    for (auto& r : due) {
+        int  dbv   = rawDbBiomeAt(r.cx, r.cz, r.dim, r.colIdx, r.sampleRel);
+        int  dbTop = rawDbBiomeAt(r.cx, r.cz, r.dim, r.colIdx, kTopRel);
+        bool ok    = dbv == r.targetId && dbTop == r.targetId;
+        bool rewrote = false;
+        int  memv    = -1;
+        if (!ok) {
+            LevelChunk* chunk = region ? getLoadedChunk(*region, r.cx, r.cz) : nullptr;
+            if (chunk) {
+                ChunkBlockPos const p{
+                    static_cast<uchar>(r.colIdx % 16),
+                    ChunkLocalHeight{static_cast<short>(r.sampleRel)},
+                    static_cast<uchar>(r.colIdx / 16)
+                };
+                memv = static_cast<int>(chunk->getBiome(p).mId.get().mValue);
+            }
+            if (chunk && memv == r.targetId && db) {
+                std::array<uint8_t, 256> sel{};
+                for (int i = 0; i < 256; ++i) sel[i] = (r.selBits[i >> 3] >> (i & 7)) & 1;
+                std::string payload, out;
+                if (buildLiveData3d(*chunk, r.cx, r.cz, r.dim, payload)
+                    && applyTargetToData3d(payload, sel.data(), r.targetId, out)) {
+                    std::vector<std::vector<int>> chk;
+                    bool                          good = decodeData3dBiomes(out, chk) && !chk.empty();
+                    if (good) {
+                        int const top = static_cast<int>(chk.size()) - 1;
+                        for (auto& layer : chk) {
+                            if (layer[r.colIdx] != r.targetId) {
+                                good = false;
+                                break;
+                            }
+                        }
+                        (void)top;
+                    }
+                    if (good) {
+                        db->saveData(chunkDbKey(r.cx, r.cz, r.dim, 43), std::move(out), DBHelpers::Category::Chunk);
+                        rewrote = true;
+                        dbv     = rawDbBiomeAt(r.cx, r.cz, r.dim, r.colIdx, r.sampleRel);
+                        dbTop   = rawDbBiomeAt(r.cx, r.cz, r.dim, r.colIdx, kTopRel);
+                        ok      = dbv == r.targetId && dbTop == r.targetId;
+                    }
+                }
+            }
+        }
+        if (ok) {
+            if (rewrote) {
+                diag::log(
+                    "Biome recheck: chunk (%d,%d) rewrote Data3D -> db=%d/%d (target=%d)",
+                    r.cx, r.cz, dbv, dbTop, r.targetId
+                );
+            }
+            // 稳定也继续保留后续复核（游戏可能在之后自动保存时把旧数据/空层写回来）
+            if (r.attempts > 1) {
+                r.attempts -= 1;
+                r.due = Clock::now() + biomeRecheckDelay(r.attempts);
+                std::lock_guard<std::mutex> lock(gBiomeRecheckMtx);
+                gBiomeRechecks.push_back(r);
+            }
+            continue;
+        }
+        // 仍未修正：区块未加载 / 内存已变 / 写回失败 → 递减重试
+        if (r.attempts > 1) {
+            r.attempts -= 1;
+            r.due = Clock::now() + biomeRecheckDelay(r.attempts);
+            std::lock_guard<std::mutex> lock(gBiomeRecheckMtx);
+            gBiomeRechecks.push_back(r);
+            diag::log(
+                "Biome recheck: chunk (%d,%d) db=%d/%d mem=%d loaded=%d (retry, left=%d)",
+                r.cx, r.cz, dbv, dbTop, memv, (region && getLoadedChunk(*region, r.cx, r.cz)) ? 1 : 0, r.attempts
+            );
+        } else {
+            diag::log(
+                "Biome recheck: chunk (%d,%d) db=%d/%d mem=%d (gave up)",
+                r.cx, r.cz, dbv, dbTop, memv
+            );
+        }
+    }
+}
+
 // 已加载区块：把改过的群系真正写进 LevelDB，并用 DB 回读校验。
-// 根因（2026-12-25 实测）：region.getChunkSource().saveLiveChunk() 返回 true 但 LevelDB 完全没变
-// （区块源外层是包装层，真正的 DBChunkStorage 不在其 mParent 链上/不落盘群系；日志 chain[0] ret=1 db 不变）。
-// 修复：内存 _setBiome + 回写 2D 后，直接把该区块的 Data3D / Data2D（区块键 43 / 45）按选区列改写并回读校验；
-// 同时置 mSaveNonActorDataIfDirty / mSaveIfNeverSaved，让游戏在退出/保存时用内存里的新群系整块存盘
-// （实测退出重进后 DB 里是游戏重新压缩保存后的数据，选区内=目标群系、选区外/其他 Y 层保持原样）。
-// 返回：1 = 已直接写回 DB 并回读确认；0 = DB 里暂无该区块的群系数据（新生成尚未存盘的区块，由游戏退出时整块保存）
+// 根因 1（2026-12-25 实测）：region.getChunkSource().saveLiveChunk() 返回 true 但 LevelDB 完全没变
+// （区块源外层是包装层，真正的 DBChunkStorage 不在其 mParent 链上/不落盘群系）。
+// 根因 2（2026-12-26 实测，新生成区块）：DB 里还没有该区块的 Data3D 时 raw 改写拿不到数据；
+// 只置脏标记等游戏退出保存并不可靠（新世界 16 区块实测：退出后 11 个仍无 Data3D；另有区块的
+// 游戏初始保存与填充并发，把旧群系写进 DB）→ 退出重进后部分区块群系没变。
+// 根因 3（2026-12-26 实测，空子区块）：把 0xFF 空层（解码 255）与目标群系混进同一调色板后，
+// 游戏加载器不接受该 Data3D，重进后整块群系回退成默认沙漠（表面/深层都不变）→ 必须把空层里的
+// 非选中列填成该列原群系（见 applyTargetToData3d），输出调色板里不出现 255。
+// 修复：
+//   1) 内存 _setBiome + 回写 2D 后，若 DB 已有 Data3D → 按选区列直接改写（归一化空层）并回读校验；
+//   2) 若 DB 还没有（新生成/未存盘）→ 用内存 serializeBiomes() 现场生成 Data3D
+//      （512 高度图 + 群系，格式与游戏自身保存一致），归一化后整列改为目标群系写入并回读校验；
+//   3) 置脏标记，并登记延迟复核（0.7s/1.2s/2s/3.5s/6s/10s，含顶层抽样）：若期间游戏保存把旧群系
+//      或空层写回 DB，且区块仍加载、内存仍是目标群系，则用内存重新序列化并重写 DB。
+// 返回：1 = 已有 DB 数据直接改写成功；2 = 改了 Data2D；3 = 现场序列化写入 Data3D 成功；0 = 失败
 int persistLoadedBiome(
     BlockSource&    region,
     LevelChunk&     chunk,
@@ -2267,16 +2497,51 @@ int persistLoadedBiome(
     int             sampleRel
 ) {
     (void)region;
+    constexpr int kTopRel = 383;
     chunk.mSaveNonActorDataIfDirty = true;
     chunk.mSaveIfNeverSaved        = true;
-    int const before = rawDbBiomeAt(cx, cz, dim, colIdx, sampleRel);
-    int const kind   = editRawBiomeDb(cx, cz, dim, sel, targetId);
-    int const after  = rawDbBiomeAt(cx, cz, dim, colIdx, sampleRel);
+    int const before    = rawDbBiomeAt(cx, cz, dim, colIdx, sampleRel);
+    int const kind      = editRawBiomeDb(cx, cz, dim, sel, targetId);
+    int       after     = rawDbBiomeAt(cx, cz, dim, colIdx, sampleRel);
+    int       afterTop  = rawDbBiomeAt(cx, cz, dim, colIdx, kTopRel);
+    int       live      = 0;
+    int       serSz     = 0;
+    if (after != targetId || afterTop != targetId) {
+        std::string payload;
+        if (buildLiveData3d(chunk, cx, cz, dim, payload)) {
+            serSz = static_cast<int>(payload.size()) - 512;
+            std::string out;
+            if (applyTargetToData3d(payload, sel, targetId, out)) {
+                std::vector<std::vector<int>> chk;
+                bool                          ok = decodeData3dBiomes(out, chk) && !chk.empty();
+                if (ok) {
+                    for (auto& layer : chk) {
+                        if (layer[colIdx] != targetId) {
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+                if (ok) {
+                    if (auto db = ll::service::getDBStorage()) {
+                        db->saveData(chunkDbKey(cx, cz, dim, 43), std::move(out), DBHelpers::Category::Chunk);
+                        live     = 1;
+                        after    = rawDbBiomeAt(cx, cz, dim, colIdx, sampleRel);
+                        afterTop = rawDbBiomeAt(cx, cz, dim, colIdx, kTopRel);
+                    }
+                }
+            }
+        }
+    }
+    addBiomeRecheck(cx, cz, dim, targetId, colIdx, sampleRel, sel);
     diag::log(
-        "Biome save: chunk (%d,%d) raw kind=%d db=%d (before=%d target=%d)",
-        cx, cz, kind, after, before, targetId
+        "Biome save: chunk (%d,%d) raw kind=%d live=%d ser=%d db=%d/%d (before=%d target=%d)",
+        cx, cz, kind, live, serSz, after, afterTop, before, targetId
     );
-    if (after == targetId) return 1;
+    if (after == targetId && afterTop == targetId) {
+        if (live) return 3;
+        return kind == 2 ? 2 : 1;
+    }
     return 0;
 }
 
@@ -2518,7 +2783,7 @@ bool stepBiomeFill(Job& job, Clock::time_point deadline) {
         job.beSet
     );
     job.result = "已将选区群系改为 " + name + "（id " + std::to_string(targetId) + "）：已加载区块 " + std::to_string(job.placed)
-               + " 个（内存修改 + 写回 LevelDB 并回读校验）、未加载区块 " + std::to_string(job.cleared)
+               + " 个（内存修改 + 直接写回 LevelDB 并回读校验，新生成区块现场生成 Data3D 写入并延迟复核）、未加载区块 " + std::to_string(job.cleared)
                + " 个（直接改写 LevelDB 的 Data3D/Data2D）、跳过 " + std::to_string(job.skipped) + " 个、失败 "
                + std::to_string(job.failCount) + " 个；共 " + std::to_string(job.beSet)
                + " 列；退出重进后生效（或重新加载区块）；地形颜色、刷怪等随后更新";
@@ -2860,6 +3125,9 @@ void process() {
         pi.generation = ++g.probeGen;
         g.probeInfo   = pi;
     }
+
+    // 群系写后延迟复核（仅在空闲时运行；不阻塞作业）
+    processBiomeRechecks();
 
     if (gJob.kind == JobKind::None) {
         Job j;

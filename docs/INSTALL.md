@@ -92,12 +92,20 @@
   - 已加载区块：调用游戏自己的 `LevelChunk::_setBiome` 修改内存群系（`fillYDimension=true`，并自动校验整列
     ——失败则回退逐 Y 写入），同时回写 `mBiomes.m2DBiomes`；随后**直接改写该区块在 LevelDB 里的 Data3D / Data2D**（同一套编码 + 自检）
     并用 DB 回读校验，同时置脏标记让游戏在退出 / 保存时按内存整块重存。
-    （根因：`region.getChunkSource().saveLiveChunk()` 返回 true 但 LevelDB 完全没有变化——区块源外层包装层不落盘群系；旧版因此“改了群系重进又变回来”。）
+    （根因 1：`region.getChunkSource().saveLiveChunk()` 返回 true 但 LevelDB 完全没有变化——区块源外层包装层不落盘群系；旧版因此“改了群系重进又变回来”。）
+    - 若 DB 里还没有该区块的 Data3D（新生成 / 尚未存盘区块）：用内存 `LevelChunk::serializeBiomes()` 现场生成完整 Data3D
+      （512 字节高度图 + 群系字节；格式与游戏自身保存一致），按选区列整列写入并回读校验——不再依赖游戏退出保存
+      （实测只置脏标记时，新世界 16 个区块退出后有 11 个仍没有 Data3D；游戏初始保存与填充并发还会把旧群系写回 DB）。
+    - 空子区块（0xFF / 解码 255）写入选中列时，其余列填成该列原群系（`applyTargetToData3d`）：调色板里混入 255 的
+      Data3D 会被游戏加载器拒绝，重进后整块群系回退成默认群系（表面 / 深层都不变）。
+    - 写入后校验选中列的**表层 + 顶层（rel 383）**，并登记 6 次延迟复核（0.7 / 1.2 / 2 / 3.5 / 6 / 10 秒）：
+      若游戏并发保存把旧群系 / 空层写回 DB，且区块仍加载、内存仍是目标群系，就用内存重新序列化并重写 DB。
+      日志：`Biome save: chunk ... raw kind=... live=... db=表层/顶层`、`Biome recheck: ...`。
   - 未加载区块（勾选「同时修改未加载区块」时）：直接解析 / 重写 LevelDB 的区块键 **43（Data3D）** 或 **45（Data2D）**：
     Data3D = 512 字节高度图 + 3D 群系子区块（头字节 `(bits<<1)|1`、位压缩索引、i32 调色板；空子区块 `0xFF`），
     Data2D = 高度图 + 256 字节群系；编码后先自检（重新解码逐层比对）再写回，避免写坏数据；
   - 生效：服务器侧（刷怪 / 群系判定）立即生效；客户端地形颜色 / 雾气等渲染一般要重新加载区块或重进世界；
-    地图悬停中的群系来自客户端区块数据，可「刷新地图」或重进世界刷新。日志：`Biome list: loaded ...`、
+    地图悬停中的群系来自客户端区块数据，可「刷新地图」或重进世界刷新（新生成区块已写回 DB，重进后保持）。日志：`Biome list: loaded ...`、
     `Biome probe (...)`、`Biome fill chunk (...)`、`Biome raw edit chunk (...)`、`Biome fill done: ...`。
 - **地图美化与多块选区（贴图平均色 × 群系染色，参照 BedrockMap / Lamium 小地图）**：
   - **地表采样**：`mHeightmap` 的值是地表上方第一格（常为空气），取 `max(mHeightmap, mRenderHeightmap)`
