@@ -49,6 +49,7 @@
 #include <utility>
 
 
+
 namespace bedieditor::ops {
 
 namespace {
@@ -353,6 +354,10 @@ struct State {
     bool                   biomesLoaded = false;
     BiomeProbe             biomeProbe;
     uint64_t               biomeProbeGen = 0;
+
+    // 可加载/可编辑范围（服务端已加载区块快照；地图「加载范围」叠层）
+    LoadRange loadRange;
+    uint64_t  loadRangeGen = 0;
 
     // 「已修改，退出重进后生效」提示（HSA / 群系写入成功后设置；离开世界时清空）
     std::string reloadHint;
@@ -2003,6 +2008,106 @@ std::string stripBiomePrefix(std::string const& name) {
     return name;
 }
 
+// 群系中文译名：参照 MCWiki「生物群系/ID/基岩版」（zh.minecraft.wiki/w/生物群系/ID/基岩版）。
+// 键 = 游戏内去掉 minecraft: 前缀的英文 ID；未知/新增群系回退为英文原名。
+std::unordered_map<std::string, char const*> const& biomeZhTable() {
+    static std::unordered_map<std::string, char const*> const kTable = {
+        {"ocean", "海洋"},
+        {"plains", "平原"},
+        {"desert", "沙漠"},
+        {"extreme_hills", "风袭丘陵"},
+        {"forest", "森林"},
+        {"taiga", "针叶林"},
+        {"swampland", "沼泽"},
+        {"river", "河流"},
+        {"hell", "下界荒地"},
+        {"the_end", "末地"},
+        {"legacy_frozen_ocean", "冻洋（旧版）"},
+        {"frozen_river", "冻河"},
+        {"ice_plains", "雪原"},
+        {"ice_mountains", "雪山"},
+        {"mushroom_island", "蘑菇岛"},
+        {"mushroom_island_shore", "蘑菇岛岸"},
+        {"beach", "沙滩"},
+        {"desert_hills", "沙漠丘陵"},
+        {"forest_hills", "繁茂的丘陵"},
+        {"taiga_hills", "针叶林丘陵"},
+        {"extreme_hills_edge", "山地边缘"},
+        {"jungle", "丛林"},
+        {"jungle_hills", "丛林丘陵"},
+        {"jungle_edge", "稀疏丛林"},
+        {"deep_ocean", "深海"},
+        {"stone_beach", "石岸"},
+        {"cold_beach", "积雪沙滩"},
+        {"birch_forest", "桦木森林"},
+        {"birch_forest_hills", "桦木森林丘陵"},
+        {"roofed_forest", "黑森林"},
+        {"cold_taiga", "积雪针叶林"},
+        {"cold_taiga_hills", "积雪的针叶林丘陵"},
+        {"mega_taiga", "原始松木针叶林"},
+        {"mega_taiga_hills", "巨型针叶林丘陵"},
+        {"extreme_hills_plus_trees", "风袭森林"},
+        {"savanna", "热带草原"},
+        {"savanna_plateau", "热带高原"},
+        {"mesa", "恶地"},
+        {"mesa_plateau_stone", "疏林恶地"},
+        {"mesa_plateau", "恶地高原"},
+        {"warm_ocean", "暖水海洋"},
+        {"deep_warm_ocean", "暖水深海"},
+        {"lukewarm_ocean", "温水海洋"},
+        {"deep_lukewarm_ocean", "温水深海"},
+        {"cold_ocean", "冷水海洋"},
+        {"deep_cold_ocean", "冷水深海"},
+        {"frozen_ocean", "冻洋"},
+        {"deep_frozen_ocean", "冰冻深海"},
+        {"bamboo_jungle", "竹林"},
+        {"bamboo_jungle_hills", "竹林丘陵"},
+        {"sunflower_plains", "向日葵平原"},
+        {"desert_mutated", "沙漠湖泊"},
+        {"extreme_hills_mutated", "风袭沙砾丘陵"},
+        {"flower_forest", "繁花森林"},
+        {"taiga_mutated", "针叶林山地"},
+        {"swampland_mutated", "沼泽丘陵"},
+        {"ice_plains_spikes", "冰刺之地"},
+        {"jungle_mutated", "丛林变种"},
+        {"jungle_edge_mutated", "丛林边缘变种"},
+        {"birch_forest_mutated", "原始桦木森林"},
+        {"birch_forest_hills_mutated", "高大桦木丘陵"},
+        {"roofed_forest_mutated", "黑森林丘陵"},
+        {"cold_taiga_mutated", "积雪的针叶林山地"},
+        {"redwood_taiga_mutated", "原始云杉针叶林"},
+        {"redwood_taiga_hills_mutated", "巨型云杉针叶林丘陵"},
+        {"extreme_hills_plus_trees_mutated", "沙砾山地+"},
+        {"savanna_mutated", "风袭热带草原"},
+        {"savanna_plateau_mutated", "破碎的热带高原"},
+        {"mesa_bryce", "风蚀恶地"},
+        {"mesa_plateau_stone_mutated", "繁茂的恶地高原变种"},
+        {"mesa_plateau_mutated", "恶地高原变种"},
+        {"soulsand_valley", "灵魂沙峡谷"},
+        {"crimson_forest", "绯红森林"},
+        {"warped_forest", "诡异森林"},
+        {"basalt_deltas", "玄武岩三角洲"},
+        {"jagged_peaks", "尖峭山峰"},
+        {"frozen_peaks", "冰封山峰"},
+        {"snowy_slopes", "积雪山坡"},
+        {"grove", "雪林"},
+        {"meadow", "草甸"},
+        {"lush_caves", "繁茂洞穴"},
+        {"dripstone_caves", "溶洞"},
+        {"stony_peaks", "裸岩山峰"},
+        {"deep_dark", "深暗之域"},
+        {"mangrove_swamp", "红树林沼泽"},
+        {"cherry_grove", "樱花树林"},
+        {"pale_garden", "苍白之园"},
+        {"sulfur_caves", "硫黄洞穴"},
+        {"dappled_forest", "斑驳森林"},
+        {"ice_caves", "冰封洞穴"},
+        {"biome_50", "未使用群系"},
+    };
+    return kTable;
+}
+
+
 Biome const* findBiomeById(BiomeRegistry& reg, int id) {
     auto& map = reg.mBiomesByName.get();
     for (auto const& kv : map) {
@@ -2027,6 +2132,7 @@ void ensureBiomeList(BiomeRegistry& reg) {
         info.id   = static_cast<int>(b->mId.get().mValue);
         info.name = stripBiomePrefix(b->mHash.get().mStr);
         if (info.name.empty()) info.name = "biome_" + std::to_string(info.id);
+        info.zh = biomeZhName(info.name);
         int      argb = BiomeColorSampling::getMapGrassColor(*b, BlockPos(0, 64, 0));
         uint32_t r    = static_cast<uint32_t>((argb >> 16) & 0xFF);
         uint32_t g2   = static_cast<uint32_t>((argb >> 8) & 0xFF);
@@ -2360,6 +2466,166 @@ void addBiomeRecheck(int cx, int cz, int dim, int targetId, int colIdx, int samp
     gBiomeRechecks.push_back(rc);
 }
 
+// ---- 可加载/可编辑范围扫描（只读；服务端已加载区块）----
+// 从玩家所在区块向外逐环扫描，直到出现整环都没有已加载区块为止（或达到上限 ±kLoadRangeMaxRadius）；
+// 实测已加载范围大致为「渲染距离 + 2」的圆角方形（模拟距离只影响 tick，不影响加载/可编辑范围），
+// 所以按实际扫描结果标出，不依赖设置读取；只读 getLoadedChunk，不做任何内存强制加载/覆写。
+constexpr int kLoadRangeMaxRadius  = 100; // 覆盖到渲染距离 96+ 的世界
+constexpr int kLoadRangeBitsSide   = kLoadRangeMaxRadius * 2 + 1;
+constexpr int kLoadRangeChecksTick = 1200; // 每 tick 最多检查的区块数（典型 24~32 渲染距离 3~7 tick 扫完）
+
+struct LoadScanState {
+    bool                 active = false;
+    int                  cx = 0, cz = 0, dim = 0;
+    int                  ring       = 0; // 当前扫描环（0 = 仅玩家所在区块）
+    int                  k          = 0; // 当前环内位置 0..8*ring-1
+    int                  ringLoaded = 0;
+    int                  total      = 0;
+    int                  minDx = 0, maxDx = 0, minDz = 0, maxDz = 0;
+    int                  resultRadius = 0;
+    std::vector<uint8_t> bits;
+    Clock::time_point    nextAt{};
+};
+LoadScanState gLoadScan;
+
+// 第 r 环的第 k 个偏移（k = 0..8r-1）：上边(2r+1) → 右边(2r) → 下边(2r) → 左边(2r-1)
+void loadRingCoord(int r, int k, int& dx, int& dz) {
+    if (k <= 2 * r) {
+        dx = -r + k;
+        dz = -r;
+        return;
+    }
+    k -= 2 * r + 1;
+    if (k < 2 * r) {
+        dx = r;
+        dz = -r + 1 + k;
+        return;
+    }
+    k -= 2 * r;
+    if (k < 2 * r) {
+        dx = r - 1 - k;
+        dz = r;
+        return;
+    }
+    k -= 2 * r;
+    dx = -r;
+    dz = r - 1 - k;
+}
+
+void updateLoadRange() {
+    auto& w = world();
+    if (!w.inWorld) {
+        bool clear = gLoadScan.active;
+        gLoadScan  = LoadScanState{};
+        {
+            std::lock_guard<std::mutex> lock(g.mtx);
+            clear = clear || g.loadRange.valid;
+            if (clear) g.loadRange = LoadRange{};
+        }
+        return;
+    }
+    auto const now = Clock::now();
+    int const  pcx = static_cast<int>(std::floor(w.playerX / 16.0f));
+    int const  pcz = static_cast<int>(std::floor(w.playerZ / 16.0f));
+    if (gLoadScan.active && (gLoadScan.cx != pcx || gLoadScan.cz != pcz || gLoadScan.dim != w.dimId)) {
+        gLoadScan = LoadScanState{}; // 玩家换区块：重新开始扫描
+    }
+    if (!gLoadScan.active) {
+        if (now < gLoadScan.nextAt) return;
+        auto* region = currentServerRegion();
+        if (!region) return;
+        gLoadScan            = LoadScanState{};
+        gLoadScan.active     = true;
+        gLoadScan.cx         = pcx;
+        gLoadScan.cz         = pcz;
+        gLoadScan.dim        = w.dimId;
+        gLoadScan.bits.assign(static_cast<size_t>(kLoadRangeBitsSide) * kLoadRangeBitsSide, 0);
+    }
+    auto* region = currentServerRegion();
+    if (!region) {
+        gLoadScan = LoadScanState{};
+        return;
+    }
+    int  budget   = kLoadRangeChecksTick;
+    bool finished = false;
+    while (budget > 0 && !finished) {
+        if (gLoadScan.ring == 0) {
+            --budget;
+            if (getLoadedChunk(*region, gLoadScan.cx, gLoadScan.cz)) {
+                size_t const idx = static_cast<size_t>(kLoadRangeMaxRadius) * kLoadRangeBitsSide + kLoadRangeMaxRadius;
+                gLoadScan.bits[idx] = 1;
+                gLoadScan.total     = 1;
+                gLoadScan.minDx = gLoadScan.maxDx = 0;
+                gLoadScan.minDz = gLoadScan.maxDz = 0;
+            }
+            gLoadScan.ring       = 1;
+            gLoadScan.k          = 0;
+            gLoadScan.ringLoaded = 0;
+            continue;
+        }
+        int const r = gLoadScan.ring;
+        int const n = 8 * r;
+        int const step = std::min(n - gLoadScan.k, budget);
+        for (int s = 0; s < step; ++s, ++gLoadScan.k, --budget) {
+            int dx = 0, dz = 0;
+            loadRingCoord(r, gLoadScan.k, dx, dz);
+            if (!getLoadedChunk(*region, gLoadScan.cx + dx, gLoadScan.cz + dz)) continue;
+            size_t const idx = static_cast<size_t>(dz + kLoadRangeMaxRadius) * kLoadRangeBitsSide + (dx + kLoadRangeMaxRadius);
+            gLoadScan.bits[idx] = 1;
+            ++gLoadScan.ringLoaded;
+            ++gLoadScan.total;
+            gLoadScan.minDx = std::min(gLoadScan.minDx, dx);
+            gLoadScan.maxDx = std::max(gLoadScan.maxDx, dx);
+            gLoadScan.minDz = std::min(gLoadScan.minDz, dz);
+            gLoadScan.maxDz = std::max(gLoadScan.maxDz, dz);
+        }
+        if (gLoadScan.k < n) continue;
+        if (gLoadScan.ringLoaded == 0) {
+            finished             = true;
+            gLoadScan.resultRadius = r - 1;
+        } else if (r >= kLoadRangeMaxRadius) {
+            finished             = true;
+            gLoadScan.resultRadius = r;
+        } else {
+            gLoadScan.ring++;
+            gLoadScan.k          = 0;
+            gLoadScan.ringLoaded = 0;
+        }
+    }
+    if (!finished) return;
+
+    int const R = std::clamp(gLoadScan.resultRadius, 0, kLoadRangeMaxRadius);
+    int const side2 = R * 2 + 1;
+    LoadRange lr;
+    lr.valid  = true;
+    lr.cx     = gLoadScan.cx;
+    lr.cz     = gLoadScan.cz;
+    lr.dim    = gLoadScan.dim;
+    lr.radius = R;
+    lr.count  = gLoadScan.total;
+    lr.bits.assign(static_cast<size_t>(side2) * side2, 0);
+    for (int dz = -R; dz <= R; ++dz) {
+        for (int dx = -R; dx <= R; ++dx) {
+            if (gLoadScan.bits[static_cast<size_t>(dz + kLoadRangeMaxRadius) * kLoadRangeBitsSide + (dx + kLoadRangeMaxRadius)]) {
+                lr.bits[static_cast<size_t>(dz + R) * side2 + (dx + R)] = 1;
+            }
+        }
+    }
+    if (lr.count > 0) {
+        lr.minDx = std::clamp(gLoadScan.minDx, -R, R);
+        lr.maxDx = std::clamp(gLoadScan.maxDx, -R, R);
+        lr.minDz = std::clamp(gLoadScan.minDz, -R, R);
+        lr.maxDz = std::clamp(gLoadScan.maxDz, -R, R);
+    }
+    {
+        std::lock_guard<std::mutex> lock(g.mtx);
+        lr.generation = ++g.loadRangeGen;
+        g.loadRange   = std::move(lr);
+    }
+    gLoadScan        = LoadScanState{};
+    gLoadScan.nextAt = Clock::now() + std::chrono::milliseconds(1500);
+}
+
 void processBiomeRechecks() {
     if (!world().inWorld) {
         bool had = false;
@@ -2568,7 +2834,7 @@ bool stepBiomeProbe(Job& job) {
     }
     diag::log("Biome probe (%d,%d,%d): id=%d name=%s", pr.x, pr.y, pr.z, pr.biomeId, pr.name.c_str());
     job.result = "方块 (" + std::to_string(pr.x) + ", " + std::to_string(pr.y) + ", " + std::to_string(pr.z) + ") 的群系："
-               + pr.name + "（id " + std::to_string(pr.biomeId) + "）";
+               + biomeDisplayName(pr.name) + "（id " + std::to_string(pr.biomeId) + "）";
     return true;
 }
 
@@ -2772,6 +3038,7 @@ bool stepBiomeFill(Job& job, Clock::time_point deadline) {
     }
 
     std::string const name = stripBiomePrefix(target->mHash.get().mStr);
+    std::string const disp = biomeDisplayName(name);
     diag::log(
         "Biome fill done: target=%d(%s) loaded=%d unloaded=%d skipped=%d fail=%d cols=%d",
         targetId,
@@ -2782,13 +3049,17 @@ bool stepBiomeFill(Job& job, Clock::time_point deadline) {
         job.failCount,
         job.beSet
     );
-    job.result = "已将选区群系改为 " + name + "（id " + std::to_string(targetId) + "）：已加载区块 " + std::to_string(job.placed)
+    std::string skipNote;
+    if (job.skipped > 0) {
+        skipNote = "（未加载或未保存过群系数据，不会生效——请在地图「加载范围」内选择可加载区块）";
+    }
+    job.result = "已将选区群系改为 " + disp + "（id " + std::to_string(targetId) + "）：已加载区块 " + std::to_string(job.placed)
                + " 个（内存修改 + 直接写回 LevelDB 并回读校验，新生成区块现场生成 Data3D 写入并延迟复核）、未加载区块 " + std::to_string(job.cleared)
-               + " 个（直接改写 LevelDB 的 Data3D/Data2D）、跳过 " + std::to_string(job.skipped) + " 个、失败 "
-               + std::to_string(job.failCount) + " 个；共 " + std::to_string(job.beSet)
+               + " 个（直接改写 LevelDB 的 Data3D/Data2D；仅已保存过数据的区块可生效）、跳过 " + std::to_string(job.skipped) + " 个"
+               + skipNote + "、失败 " + std::to_string(job.failCount) + " 个；共 " + std::to_string(job.beSet)
                + " 列；退出重进后生效（或重新加载区块）；地形颜色、刷怪等随后更新";
     if (job.placed + job.cleared > 0) {
-        setReloadHint("群系已修改（" + name + "）：退出重进后生效（或重新加载区块）");
+        setReloadHint("群系已修改（" + disp + "）：退出重进后生效（或重新加载区块）");
     }
     return true;
 }
@@ -3011,6 +3282,18 @@ Status status() {
     return g.status;
 }
 
+std::string biomeZhName(std::string const& englishName) {
+    auto const& t  = biomeZhTable();
+    auto        it = t.find(englishName);
+    return it == t.end() ? std::string{} : std::string(it->second);
+}
+
+std::string biomeDisplayName(std::string const& englishName) {
+    std::string const zh = biomeZhName(englishName);
+    if (zh.empty()) return englishName;
+    return zh + " (" + englishName + ")";
+}
+
 std::vector<BiomeInfo> biomeList() {
     std::lock_guard<std::mutex> lock(g.mtx);
     return g.biomes;
@@ -3022,6 +3305,11 @@ std::string biomeName(int id) {
         if (b.id == id) return b.name;
     }
     return "?";
+}
+
+LoadRange loadRange() {
+    std::lock_guard<std::mutex> lock(g.mtx);
+    return g.loadRange;
 }
 
 BiomeProbe biomeProbe() {
@@ -3099,6 +3387,9 @@ void process() {
             if (auto level = ll::service::getLevel()) ensureBiomeList(level->getBiomeRegistry());
         }
     }
+
+    // 可加载/可编辑范围（服务端已加载区块）扫描：只读，分 tick 完成
+    updateLoadRange();
 
     // 区块加载状态探测（UI 提示）
     bool doProbe = false;

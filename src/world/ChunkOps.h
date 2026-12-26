@@ -81,12 +81,15 @@ uint64_t                hsaScanGeneration();
 // ---- 群系编辑 ----
 struct BiomeInfo {
     int         id    = 0;
-    std::string name;  // 去掉 minecraft: 前缀
+    std::string name;  // 去掉 minecraft: 前缀（英文 ID 名）
+    std::string zh;    // 中文译名（参照 MCWiki「生物群系/ID/基岩版」；未知为空）
     uint32_t    color = 0; // 草地染色（ImGui ImU32）
 };
 // 群系列表（服务端线程从 BiomeRegistry 读取；空 = 尚未读取）
 std::vector<BiomeInfo> biomeList();
 std::string            biomeName(int id);
+std::string            biomeZhName(std::string const& englishName);      // 英文群系名 → 中文译名（MCWiki 基岩版群系表；未知返回空）
+std::string            biomeDisplayName(std::string const& englishName); // 「中文 (English)」；未知中文时原样返回英文
 
 struct BiomeProbe {
     bool        valid   = false;
@@ -103,8 +106,25 @@ BiomeProbe biomeProbe();
 // 已加载区块：游戏内存修改（LevelChunk::_setBiome）+ 直接写回 LevelDB 的 Data3D / Data2D 并回读校验
 //   （saveLiveChunk 实测不落盘群系；DB 尚无 Data3D 的新生成区块用内存 serializeBiomes 现场生成 Data3D 写入；
 //   空子区块 0xFF 归一化为真实群系（调色板混 255 会被加载器拒绝）；并做延迟复核防止游戏并发保存覆盖）；
-// 未加载区块（includeUnloaded=true）：直接改写 LevelDB 的 Data3D / Data2D 群系数据。
+// 未加载区块（includeUnloaded=true）：仅对 LevelDB 里已有 Data3D / Data2D 的区块做 raw 改写；玩家未加载的
+//   新区域没有存档数据，不会生效（不采用内存强制加载/覆写——请在地图「加载范围」内选择可加载区块）。
 void requestBiomeFill(std::vector<SelOp> const& ops, int biomeId, int dim, bool includeUnloaded);
+
+// ---- 可加载 / 可编辑范围（地图「加载范围」叠层）----
+// 服务端当前已加载的区块（以玩家区块为中心、半径 radius 的位图）；只有这些区块能修改群系/方块等。
+// 由服务端线程逐环扫描（只读 getLoadedChunk，不做任何内存强制加载/覆写）：从玩家区块向外扫，直到某一整环
+// 都没有已加载区块，radius = 该环 - 1（实测基岩版加载范围 ≈ 渲染距离 + 2，模拟距离只影响 tick）；
+// UI 线程读取快照。范围随玩家位置与渲染距离设置变化。
+struct LoadRange {
+    bool     valid = false;
+    int      cx = 0, cz = 0, dim = 0; // 扫描中心（玩家所在区块）
+    int      radius = 0;              // 实际扫描半径（位图覆盖 [-radius, +radius]；上限 100）
+    int      count = 0;               // 已加载区块数
+    int      minDx = 0, maxDx = 0, minDz = 0, maxDz = 0; // 已加载范围（相对玩家区块）
+    std::vector<uint8_t> bits;        // (2*radius+1)^2 位图，1 = 服务端已加载（可编辑）
+    uint64_t generation = 0;
+};
+LoadRange loadRange();
 
 // ---- 区块是否已加载（UI 提示用）----
 struct ProbeInfo {

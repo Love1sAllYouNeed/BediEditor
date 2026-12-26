@@ -1,4 +1,4 @@
-#include "ui/MapView.h"
+﻿#include "ui/MapView.h"
 
 #include "diag/Log.h"
 #include "ui/UiTheme.h"
@@ -1110,6 +1110,47 @@ void MapView::drawCanvas(ImVec2 rectMin, ImVec2 rectMax, bool hovered) {
         }
     }
 
+    // ---- 「加载范围」叠加层：标出玩家可加载/可编辑的区块（服务端已加载；范围外压暗 + 边界 + 已加载区淡绿）----
+    {
+        ops::LoadRange const lr   = mShowLoadRange ? ops::loadRange() : ops::LoadRange{};
+        bool const           have = mShowLoadRange && lr.valid && lr.dim == world().dimId;
+        if (have) {
+            int const  side = lr.radius * 2 + 1;
+            auto       loadedAt = [&](int cx, int cz) -> bool {
+                int const dx = cx - lr.cx;
+                int const dz = cz - lr.cz;
+                if (dx < -lr.radius || dx > lr.radius || dz < -lr.radius || dz > lr.radius) return false;
+                return lr.bits[static_cast<size_t>(dz + lr.radius) * side + (dx + lr.radius)] != 0;
+            };
+            for (int cx = minCX; cx <= maxCX; ++cx) {
+                for (int cz = minCZ; cz <= maxCZ; ++cz) {
+                    ImVec2 p0 = project(cx * 16.0f, cz * 16.0f, center, zoom);
+                    ImVec2 p1 = project(cx * 16.0f + 16.0f, cz * 16.0f + 16.0f, center, zoom);
+                    if (p1.x < rectMin.x || p0.x > rectMax.x || p1.y < rectMin.y || p0.y > rectMax.y) continue;
+                    if (loadedAt(cx, cz)) {
+                        dl->AddRectFilled(p0, p1, IM_COL32(70, 200, 120, 20));
+                    } else {
+                        dl->AddRectFilled(p0, p1, IM_COL32(4, 6, 10, 156));
+                    }
+                }
+            }
+            // 边界：已加载区块与范围外/未加载相邻的边
+            ImU32 const bcol = IM_COL32(80, 225, 140, 235);
+            for (int cx = minCX; cx <= maxCX; ++cx) {
+                for (int cz = minCZ; cz <= maxCZ; ++cz) {
+                    if (!loadedAt(cx, cz)) continue;
+                    ImVec2 p0 = project(cx * 16.0f, cz * 16.0f, center, zoom);
+                    ImVec2 p1 = project(cx * 16.0f + 16.0f, cz * 16.0f + 16.0f, center, zoom);
+                    if (p1.x < rectMin.x || p0.x > rectMax.x || p1.y < rectMin.y || p0.y > rectMax.y) continue;
+                    if (!loadedAt(cx - 1, cz)) dl->AddLine(ImVec2(p0.x, p0.y), ImVec2(p0.x, p1.y), bcol, 2.2f);
+                    if (!loadedAt(cx + 1, cz)) dl->AddLine(ImVec2(p1.x, p0.y), ImVec2(p1.x, p1.y), bcol, 2.2f);
+                    if (!loadedAt(cx, cz - 1)) dl->AddLine(ImVec2(p0.x, p0.y), ImVec2(p1.x, p0.y), bcol, 2.2f);
+                    if (!loadedAt(cx, cz + 1)) dl->AddLine(ImVec2(p0.x, p1.y), ImVec2(p1.x, p1.y), bcol, 2.2f);
+                }
+            }
+        }
+    }
+
     // 区块网格（略微加粗）
     if (mShowGrid && zoom >= 1.4f) {
         uint32_t const col = zoom >= 4.0f ? IM_COL32(104, 112, 130, 155) : IM_COL32(86, 94, 112, 95);
@@ -1284,16 +1325,47 @@ void MapView::drawCanvas(ImVec2 rectMin, ImVec2 rectMax, bool hovered) {
     dl->AddCircleFilled(pp, 4.0f, IM_COL32(235, 70, 70, 255));
     dl->AddCircle(pp, 4.5f, IM_COL32(255, 255, 255, 200), 0, 1.2f);
 
+    // 「加载范围」图例（右上角）
+    if (mShowLoadRange) {
+        ops::LoadRange const lr   = ops::loadRange();
+        bool const           have = lr.valid && lr.dim == world().dimId;
+        char                 line1[192];
+        if (have) {
+            int const ext = std::max(std::abs(lr.minDx), std::max(std::abs(lr.maxDx), std::max(std::abs(lr.minDz), std::abs(lr.maxDz))));
+            std::snprintf(
+                line1,
+                sizeof(line1),
+                "可加载 / 可编辑范围：服务端已加载 %d 区块（中心 (%d, %d)，约 ±%d 区块）",
+                lr.count,
+                lr.cx,
+                lr.cz,
+                ext
+            );
+        } else {
+            std::snprintf(line1, sizeof(line1), "可加载 / 可编辑范围：正在扫描服务端已加载区块…");
+        }
+        char const* line2 = "范围外区块无法修改；范围随玩家位置与加载设置（模拟/渲染距离）变化";
+        ImVec2 const ts1  = ImGui::CalcTextSize(line1);
+        ImVec2 const ts2  = ImGui::CalcTextSize(line2);
+        float const  bw   = std::max(ts1.x, ts2.x) + 16.0f;
+        float const  bh   = ts1.y + ts2.y + 14.0f;
+        ImVec2 const bp(rectMax.x - bw - 8.0f, rectMin.y + 8.0f);
+        dl->AddRectFilled(bp, ImVec2(bp.x + bw, bp.y + bh), IM_COL32(8, 12, 16, 208), 5.0f);
+        dl->AddRect(bp, ImVec2(bp.x + bw, bp.y + bh), IM_COL32(80, 225, 140, 175), 5.0f, 0, 1.2f);
+        dl->AddText(ImVec2(bp.x + 8.0f, bp.y + 6.0f), IM_COL32(120, 235, 165, 255), line1);
+        dl->AddText(ImVec2(bp.x + 8.0f, bp.y + 6.0f + ts1.y), IM_COL32(206, 214, 226, 235), line2);
+    }
+
     // 悬停信息条（左下角）
     {
         dl->PopClipRect();
-        char buf[320];
+        char buf[384];
         if (mHover.valid) {
-            std::string const bname = ops::biomeName(mHover.biomeId);
+            std::string const bname = ops::biomeDisplayName(ops::biomeName(mHover.biomeId));
             std::snprintf(
                 buf,
                 sizeof(buf),
-                "(%d, %d, %d)   群系: %s (%d)   方块: %s",
+                "(%d, %d, %d)   群系: %s [id %d]   方块: %s",
                 mHover.x,
                 mHover.y,
                 mHover.z,

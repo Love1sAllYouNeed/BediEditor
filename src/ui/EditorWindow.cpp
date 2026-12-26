@@ -90,7 +90,7 @@ void EditorWindow::draw() {
     // 主窗口不可见（折叠）时跳过本帧主窗口内容；独立页签窗口仍在下面继续绘制
     if (visible) {
         if (ImGui::BeginMenuBar()) {
-            ImGui::TextUnformatted("BediEditor 1.5.1");
+            ImGui::TextUnformatted("BediEditor 1.5.2");
             ImGui::EndMenuBar();
         }
 
@@ -534,6 +534,13 @@ void EditorWindow::drawMapTab() {
         bool bio = map.showBiomeColors();
         if (ImGui::Checkbox("群系着色", &bio)) map.setShowBiomeColors(bio);
         ImGui::SameLine();
+        bool loadRng = map.showLoadRange();
+        if (ImGui::Checkbox("加载范围", &loadRng)) map.setShowLoadRange(loadRng);
+        hints::tipLast(
+            "在地图上标出玩家可加载 / 可编辑的区块（服务端已加载，以玩家为中心；范围随玩家位置与模拟/渲染距离设置变化，参考 MCWiki）。\n"
+            "范围外区块无法修改群系；仅按实际已加载区块标出，不做任何内存强制加载/覆写。"
+        );
+        ImGui::SameLine();
         ImGui::TextDisabled("选区模式:");
         auto modeBtn = [&](char const* label, MapView::SelMode m) {
             ImGui::SameLine();
@@ -621,7 +628,7 @@ void EditorWindow::drawInspectorTab() {
 }
 
 void EditorWindow::drawAboutTab() {
-    ImGui::TextUnformatted("BediEditor 1.5.1");
+    ImGui::TextUnformatted("BediEditor 1.5.2");
     ImGui::TextUnformatted("游戏内世界编辑器（LeviLamina Client），功能对齐 BedrockMap。");
     ImGui::Separator();
 
@@ -675,8 +682,11 @@ void EditorWindow::drawAboutTab() {
             "贴图缺失的方块回退到游戏制图地图色（getMapColor / mMapColor × 群系色 / 中性灰）；水用群系水色；"
             "再叠加高度阴影（西北光源、树影）；玻璃 / 结构空位 / 屏障 / 传送门为透视方块，会看到下面一层；"
             "低缩放显示区块坐标且按缩放自动稀疏，高缩放显示区块 / 方块网格，区块边界略微加粗；"
-            "鼠标悬停时左下角显示 (x, y, z)、群系、方块名。工具栏「网格 / 坐标 / 群系着色」可切换；"
-            "群系着色用草地染色显示各群系分布，便于检查群系修改结果。贴图首次加载每帧最多 8 张，新区域会逐帧补齐。"
+            "鼠标悬停时左下角显示 (x, y, z)、群系（中文名 + 英文 ID：参照 MCWiki「生物群系/ID/基岩版」）、方块名。"
+            "工具栏「网格 / 坐标 / 群系着色 / 加载范围」可切换；群系着色用草地染色显示各群系分布，便于检查群系修改结果。"
+            "「加载范围」用绿色边界 + 淡绿高亮标出玩家可加载 / 可编辑的区块（服务端已加载，以玩家为中心，范围随玩家位置与模拟/渲染距离设置变化；参考 MCWiki："
+            "模拟距离主要控制 tick，渲染距离控制可见/加载范围；以服务端实际已加载为准）；范围外区块被压暗、无法修改群系（不采用内存强制加载/覆写）。"
+            "贴图首次加载每帧最多 8 张，新区域会逐帧补齐。"
         );
         ImGui::TextWrapped(
             "鼠标（默认）：左键拖动 = 平移地图；滚轮 = 以鼠标为中心缩放；右键点方块 = 选中（黄框）；"
@@ -739,15 +749,20 @@ void EditorWindow::drawAboutTab() {
 
     if (ImGui::CollapsingHeader("群系编辑", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::TextWrapped(
-            "「群系」页：地图右键选方块自动显示当前群系（也可点「重新读取」）；在群系列表中搜索 / 选择目标群系（含草地染色色块）；"
-            "框选区域后点「将选区群系改为目标群系」，把选区内每一列的整列群系（所有 Y）改为目标群系"
+            "「群系」页：地图右键选方块自动显示当前群系（也可点「重新读取」）；群系列表带中文译名（参照 MCWiki「生物群系/ID/基岩版」，显示为「中文名 + 英文 ID」），"
+            "可按中文名 / 英文名 / id 搜索，选中后显示「中文名 (英文)（id）」；框选区域后点「将选区群系改为目标群系」，把选区内每一列的整列群系（所有 Y）改为目标群系"
             "（与 BedrockMap 的 set biome 一致，洞穴等 3D 群系也会一起改）。"
         );
         ImGui::TextWrapped(
-            "实现：已加载区块用游戏自己的 LevelChunk::_setBiome 修改内存群系（并回写 2D 群系数组），再沿区块源父链 saveLiveChunk 落盘并回读 DB 校验；"
-            "若区块源未把群系写进 DB，则回退直接改写该区块的 Data3D / Data2D（与未加载区块同一套编码，带自检）。"
-            "未加载区块直接解析 / 重写 LevelDB 的区块键 43（Data3D：512 字节高度图 + 3D 群系子区块，位压缩调色板）"
-            "或 45（Data2D：高度图 + 256 字节群系）。已加载时优先走内存；勾选「同时修改未加载区块」才会改未加载区块，否则跳过。"
+            "可编辑范围：只有服务端已加载的区块（地图「加载范围」绿色范围内）能修改群系；区块随玩家位置加载/卸载，范围与渲染距离/模拟距离设置有关"
+            "（基岩版模拟距离主要控制 tick，渲染距离控制可见/加载；以服务端实际已加载为准）；范围外/未加载区块不会生效，也不做内存强制加载或覆写。"
+        );
+        ImGui::TextWrapped(
+            "实现：已加载区块用游戏自己的 LevelChunk::_setBiome 修改内存群系（并回写 2D 群系数组），随后直接写回 LevelDB 的 Data3D / Data2D 并回读校验"
+            "（实测 saveLiveChunk 不落盘群系）；DB 里还没有 Data3D 的新生成区块用内存 serializeBiomes() 现场生成完整 Data3D 写入，不再依赖游戏退出保存；"
+            "空子区块（0xFF）的非选中列填成原群系（调色板混入 255 会被加载器拒绝，重进后整块群系会回退）；写入后校验选中列表层与顶层（rel 383），"
+            "并做 6 次延迟复核防止游戏并发保存把旧群系/空层写回 DB。"
+            "未加载区块：仅当 DB 里已有 Data3D / Data2D（以前加载/保存过）时，勾选「同时修改未加载区块」才会尝试 raw 改写；未保存过数据的新区域不会生效（会跳过并在结果中提示）。"
             "生效：服务器侧（刷怪 / 群系判定）立即生效；客户端地形颜色、雾气等渲染通常要重新加载区块或重进世界才更新。"
             "修改成功后编辑器顶部会显示「退出重进后生效」提示（离开世界自动清空，也可点「已重进/已重载」关闭）。"
             "地图悬停里的群系来自客户端区块数据，若未刷新可「刷新地图」或重进世界。"
@@ -758,7 +773,7 @@ void EditorWindow::drawAboutTab() {
         ImGui::TextWrapped(
             "结构格式为基岩版 .mcstructure（format_version 1，含方块调色板与状态、方块实体、实体、structure_world_origin）；"
             "文件在 mods/BediEditor/structures/。导出范围为选区 X/Z + Y 上下限（上限约 40 万格）；导入按原尺寸放置、逐个写入（含空气→清空），"
-            "耗时任务分帧执行并显示进度。导出 / 导入只支持服务端已加载区块（玩家周围约 10 区块）；"
+            "耗时任务分帧执行并显示进度。导出 / 导入只支持服务端已加载区块（地图「加载范围」绿色范围内；以服务端实际已加载为准）；"
             "导入前建议先用「区块」页签复制一份目标区块做备份。"
         );
     }
@@ -803,7 +818,7 @@ void EditorWindow::drawAboutTab() {
         ImGui::TextWrapped(
             "参考：bedrock-dev/BedrockMap（功能与格式）、bedrock-level（LevelDB / HSA / mcstructure 格式）、"
             "CoralFans-Dev/CoralMap（DX11 / ImGui 接入，CC0）、LeviLamina（加载器）。"
-            "BediEditor 1.5.1，MIT 许可。"
+            "BediEditor 1.5.2，MIT 许可。"
         );
     }
 }

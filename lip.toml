@@ -4,11 +4,11 @@
 # page (with the 1.0.1-1.4.0 releases) that points at this page; new releases live here.
 format = 4
 id = "github.com/Love1sAllYouNeed/BediEditor"
-version = "1.5.1"
+version = "1.5.2"
 
 [info]
 name = "BediEditor"
-description = "In-game world editor for Minecraft Bedrock (LeviLamina Client): live map, biome editing, HSA structure spawn points, chunk copy/paste, .mcstructure export/import, block/entity/player NBT editing, themes and settings."
+description = "Minecraft Bedrock（LeviLamina Client）游戏内世界编辑器：实时地图与加载范围、群系编辑（群系中文名参照 MCWiki）、HSA 结构刷怪点、区块复制/粘贴、.mcstructure 导出/导入、方块/实体/玩家 NBT 编辑，以及界面主题与设置。"
 tags = ["utility", "management"]
 logo = "https://raw.githubusercontent.com/Love1sAllYouNeed/BediEditor/main/logo.png"
 
