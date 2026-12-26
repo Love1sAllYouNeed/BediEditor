@@ -1,4 +1,4 @@
-#include "world/ChunkOps.h"
+﻿#include "world/ChunkOps.h"
 
 #include "diag/Log.h"
 #include "world/WorldData.h"
@@ -46,6 +46,8 @@
 #include <mutex>
 #include <unordered_map>
 #include <utility>
+#include <thread>
+
 
 
 
@@ -2378,30 +2380,72 @@ bool buildLiveData3d(LevelChunk& chunk, int cx, int cz, int dim, std::string& pa
     return true;
 }
 
-// 确保区块版本键 44 存在（1 字节，当前版本 0x2a=42，与 1.26.x 游戏自身保存一致）。
-// 根因 4（2026-12-26 实测，用户 26.51f）：只写 43（Data3D）却没有 44 的区块（新生成 / 从未被游戏保存过）
-// 在重进世界时会被游戏忽略——整块群系回退成默认群系（表面/深层都读回 desert）；游戏自己保存的区块都带 43+44。
-// 之前只有「游戏刚好在退出前把该区块存盘（补上 44）」的区块才生效，于是出现「近处有的区块改了没效果」。
-// 已有 44 时保持原值；缺失时补 0x2a。所有写 43/45 的路径都调用它。
-void ensureChunkVersion(int cx, int cz, int dim) {
+// 检查/确保区块被游戏完整存盘后再写群系键。
+// 根因 5（2026-12-26 实测，26.60 用户 witch 世界）：新生成、尚未被游戏存过盘的区块没有版本键 44；只补写 43/44
+// 会让游戏重进时把该区块当成“已存盘但方块数据为空”→ 整块方块消失（群系 / HSA 反而生效）。
+// 正确做法：44 缺失时先让游戏自己完整存盘（saveLiveChunk：方块 + Data3D + 版本键 44 + 其余键；实测直连
+// region.getChunkSource().saveLiveChunk + db->flushToPermanentStorage 后立即（0ms）可在 DB 读到 44/43/子区块），
+// 再改写 43；若区块未加载或存盘失败 → 跳过写入（绝不手动补 44），避免方块丢失。
+bool dbHasChunkKey(int cx, int cz, int dim, int type) {
     auto db = ll::service::getDBStorage();
-    if (!db) return;
-    std::string ver;
-    if (db->loadData(chunkDbKey(cx, cz, dim, 44), ver, DBHelpers::Category::Chunk) && !ver.empty()) return;
-    db->saveData(chunkDbKey(cx, cz, dim, 44), std::string(1, static_cast<char>(0x2a)), DBHelpers::Category::Chunk);
-    diag::log("Chunk version: added key 44 (0x2a) for chunk (%d,%d) dim=%d", cx, cz, dim);
+    if (!db) return false;
+    std::string tmp;
+    return db->loadData(chunkDbKey(cx, cz, dim, type), tmp, DBHelpers::Category::Chunk) && !tmp.empty();
+}
+
+bool dbHasSubChunkKey(int cx, int cz, int dim, int yIndex) {
+    auto db = ll::service::getDBStorage();
+    if (!db) return false;
+    std::string tmp;
+    return db->loadData(chunkDbKey(cx, cz, dim, 47, yIndex), tmp, DBHelpers::Category::Chunk) && !tmp.empty();
+}
+
+bool ensureChunkFullySaved(int cx, int cz, int dim) {
+    if (dbHasChunkKey(cx, cz, dim, 44)) return true;
+    BlockSource* region = currentServerRegion();
+    LevelChunk*  chunk  = region ? getLoadedChunk(*region, cx, cz) : nullptr;
+    if (!chunk) {
+        diag::log("Chunk save: chunk (%d,%d) key44 missing & not loaded -> skip (no 44 injection)", cx, cz);
+        return false;
+    }
+    chunk->mSaveNonActorDataIfDirty = true;
+    chunk->mSaveIfNeverSaved        = true;
+    auto const t0    = Clock::now();
+    bool const saved = region->getChunkSource().saveLiveChunk(*chunk);
+    if (auto db = ll::service::getDBStorage()) db->flushToPermanentStorage();
+    // saveLiveChunk 走 I/O 批处理，落盘是异步的（实测 0~数百 ms）；轮询等 44 + 43 + 子区块键出现，最多约 1.2s。
+    // 必须在游戏完整存盘（方块 + 44 + 43）之后才允许写 43/45；否则游戏重进会把区块当成“空区块”→ 方块消失。
+    bool has44 = false, has43 = false, hasSub = false;
+    for (int i = 0; i < 80; ++i) {
+        has44  = dbHasChunkKey(cx, cz, dim, 44);
+        has43  = dbHasChunkKey(cx, cz, dim, 43);
+        hasSub = dbHasSubChunkKey(cx, cz, dim, 252); // 子区块 y=-4（y=-64..-49），当前世界最小高度 -64
+        if (has44 && has43) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+    }
+    long long const waitedMs = static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count());
+    diag::log(
+        "Chunk save: chunk (%d,%d) full save before write: saveLive=%d key44=%d key43=%d sub(-4)=%d waited=%lldms",
+        cx, cz, saved ? 1 : 0, has44 ? 1 : 0, has43 ? 1 : 0, hasSub ? 1 : 0, waitedMs
+    );
+    return has44 && has43;
 }
 
 // 直接改写 LevelDB 里该区块的群系数据。返回 0=没有群系数据，1=改了 Data3D，2=改了 Data2D，-1=失败
 int editRawBiomeDb(int cx, int cz, int dim, uint8_t const* selectedCols, int targetId) {
     auto db = ll::service::getDBStorage();
     if (!db) return -1;
+    if (!dbHasChunkKey(cx, cz, dim, 44)) {
+        if (!ensureChunkFullySaved(cx, cz, dim)) {
+            diag::log("Biome raw edit skipped chunk (%d,%d): key44 missing & full save failed", cx, cz);
+            return 0;
+        }
+    }
     std::string raw3d;
     if (db->loadData(chunkDbKey(cx, cz, dim, 43), raw3d, DBHelpers::Category::Chunk) && raw3d.size() >= 512) {
         std::string out;
         if (!applyTargetToData3d(raw3d, selectedCols, targetId, out)) return -1;
         db->saveData(chunkDbKey(cx, cz, dim, 43), std::move(out), DBHelpers::Category::Chunk);
-        ensureChunkVersion(cx, cz, dim);
         return 1;
     }
     std::string raw2d;
@@ -2410,7 +2454,6 @@ int editRawBiomeDb(int cx, int cz, int dim, uint8_t const* selectedCols, int tar
             if (selectedCols[i]) raw2d[512 + i] = static_cast<char>(targetId);
         }
         db->saveData(chunkDbKey(cx, cz, dim, 45), std::move(raw2d), DBHelpers::Category::Chunk);
-        ensureChunkVersion(cx, cz, dim);
         return 2;
     }
     return 0;
@@ -2706,9 +2749,8 @@ void processBiomeRechecks() {
                         }
                         (void)top;
                     }
-                    if (good) {
+                    if (good && (dbHasChunkKey(r.cx, r.cz, r.dim, 44) || ensureChunkFullySaved(r.cx, r.cz, r.dim))) {
                         db->saveData(chunkDbKey(r.cx, r.cz, r.dim, 43), std::move(out), DBHelpers::Category::Chunk);
-                        ensureChunkVersion(r.cx, r.cz, r.dim);
                         rewrote = true;
                         dbv     = rawDbBiomeAt(r.cx, r.cz, r.dim, r.colIdx, r.sampleRel);
                         dbTop   = rawDbBiomeAt(r.cx, r.cz, r.dim, r.colIdx, kTopRel);
@@ -2807,17 +2849,24 @@ int persistLoadedBiome(
                 }
                 if (ok) {
                     if (auto db = ll::service::getDBStorage()) {
-                        db->saveData(chunkDbKey(cx, cz, dim, 43), std::move(out), DBHelpers::Category::Chunk);
-                        ensureChunkVersion(cx, cz, dim);
-                        live     = 1;
-                        after    = rawDbBiomeAt(cx, cz, dim, colIdx, sampleRel);
-                        afterTop = rawDbBiomeAt(cx, cz, dim, colIdx, kTopRel);
+                        if (dbHasChunkKey(cx, cz, dim, 44) || ensureChunkFullySaved(cx, cz, dim)) {
+                            db->saveData(chunkDbKey(cx, cz, dim, 43), std::move(out), DBHelpers::Category::Chunk);
+                            live     = 1;
+                            after    = rawDbBiomeAt(cx, cz, dim, colIdx, sampleRel);
+                            afterTop = rawDbBiomeAt(cx, cz, dim, colIdx, kTopRel);
+                        }
                     }
                 }
             }
         }
     }
     addBiomeRecheck(cx, cz, dim, targetId, colIdx, sampleRel, sel);
+    if (after != targetId || afterTop != targetId) {
+        diag::log(
+            "Biome save skipped chunk (%d,%d): not persisted (key44=%d; 未保存的新区块已安全跳过，不补写 44)",
+            cx, cz, dbHasChunkKey(cx, cz, dim, 44) ? 1 : 0
+        );
+    }
     diag::log(
         "Biome save: chunk (%d,%d) raw kind=%d live=%d ser=%d db=%d/%d (before=%d target=%d)",
         cx, cz, kind, live, serSz, after, afterTop, before, targetId
@@ -2999,7 +3048,7 @@ bool stepBiomeFill(Job& job, Clock::time_point deadline) {
             //    同时置脏标记，退出/保存时游戏会用内存里的新群系整块重存。
             int const sampleIdx = sampleZ * 16 + sampleX;
             int const savePath  = persistLoadedBiome(*region, *chunk, cx, cz, job.dim, sel, targetId, sampleIdx, sampleRel);
-            bool const dbOk     = savePath != 0 || rawDbBiomeAt(cx, cz, job.dim, sampleIdx, sampleRel) < 0;
+            bool const dbOk     = savePath != 0;
 
             diag::log(
                 "Biome fill chunk (%d,%d) dim=%d: cols=%d mode=%s verify=%d dbSaved=%d(path=%d) sample=(%d,%d) surfRel=%d read@rel0/mid/surf=%d/%d/%d target=%d",
@@ -3019,13 +3068,16 @@ bool stepBiomeFill(Job& job, Clock::time_point deadline) {
                 relId(sampleX, sampleZ, sampleRel),
                 targetId
             );
-            if (okAll) {
+            if (okAll && dbOk) {
                 ++job.placed;
                 job.beSet += cols;
-                if (!dbOk) {
-                    diag::log("Biome fill: chunk (%d,%d) DB verification failed after save", cx, cz);
-                }
             } else {
+                if (okAll && !dbOk) {
+                    diag::log(
+                        "Biome fill: chunk (%d,%d) skipped: chunk not fully saved by game (key44 missing) — 不写 44，避免方块丢失",
+                        cx, cz
+                    );
+                }
                 ++job.failCount;
             }
         } else {
@@ -3075,7 +3127,11 @@ bool stepBiomeFill(Job& job, Clock::time_point deadline) {
                + " 个（内存修改 + 直接写回 LevelDB 并回读校验，新生成区块现场生成 Data3D 写入并延迟复核）、未加载区块 " + std::to_string(job.cleared)
                + " 个（直接改写 LevelDB 的 Data3D/Data2D；仅已保存过数据的区块可生效）、跳过 " + std::to_string(job.skipped) + " 个"
                + skipNote + "、失败 " + std::to_string(job.failCount) + " 个；共 " + std::to_string(job.beSet)
-               + " 列；退出重进后生效（或重新加载区块）；地形颜色、刷怪等随后更新";
+               + " 列；退出重进后生效（或重新加载区块）；地形颜色、刷怪等随后更新"
+               + (job.failCount > 0
+                      ? "；失败 " + std::to_string(job.failCount)
+                            + " 个（若为尚未被游戏保存的新区块：已安全跳过、未写 44、方块保持完整，请退出重进后再试）"
+                      : "");
     if (job.placed + job.cleared > 0) {
         setReloadHint("群系已修改（" + disp + "）：退出重进后生效（或重新加载区块）");
     }
@@ -3405,6 +3461,9 @@ void process() {
             if (auto level = ll::service::getLevel()) ensureBiomeList(level->getBiomeRegistry());
         }
     }
+
+
+
 
     // 可加载/可编辑范围（服务端已加载区块）扫描：只读，分 tick 完成
     updateLoadRange();

@@ -57,7 +57,7 @@ lip install github.com/Love1sAllYouNeed/BediEditor#26_51      # 变体 26_51：1
 - 变体：`""`（默认）与 `26_60` = 1.26.60 / LL `>=26.60.8 <26.61.0`；`26_51` = 1.26.51 / LL `26.51.*`（依赖 `LeviLamina#client`）；
 - 资产为各 Release 里的同名 zip（`type = "zip"`，`place` 到 `mods/BediEditor/`）；`[info] tags = ["utility", "management"]`，图标 `logo.png`；
 - 收录：已通过 PR #179 收录；PR #180 把 [`repos.txt`](https://github.com/LiteLDev/liteldev.github.io/blob/main/content/mods/repos.txt) 行更新为 `Love1sAllYouNeed/BediEditor`。
-  **包 ID 迁移与历史版本归档已生效（2026-12-25，无需再提 PR）**：新 ID（`github.com/Love1sAllYouNeed/BediEditor`）是唯一正式条目，**1.0.1–1.5.1 与 1.5.3 统一列在新页**（v1.5.2 已撤回）（1.0.1–1.4.0 旧标签已改到新 ID 并重新打 tag）；旧 ID 页不再保留（旧地址链接失效）。Launcher 搜索/资源页显示新 ID 的完整版本列表。
+  **包 ID 迁移与历史版本归档已生效（2026-12-25，无需再提 PR）**：新 ID（`github.com/Love1sAllYouNeed/BediEditor`）是唯一正式条目，**1.0.1–1.5.4 中除已撤回的 v1.5.2 外统一列在新页**（v1.5.3 有已知问题，建议用 v1.5.4）（1.0.1–1.4.0 旧标签已改到新 ID 并重新打 tag）；旧 ID 页不再保留（旧地址链接失效）。Launcher 搜索/资源页显示新 ID 的完整版本列表。
 
 ## 功能一览
 
@@ -75,7 +75,7 @@ lip install github.com/Love1sAllYouNeed/BediEditor#26_51      # 变体 26_51：1
   设置 →「地图操作」可开关**左右键功能互换（仅地图内）**：开启后左键 = 选取/框选/移动选区，右键拖动 = 平移地图。
 - **群系**：地图选中列读取群系；群系列表带**中文译名**（参照 [MCWiki「生物群系/ID/基岩版」](https://zh.minecraft.wiki/w/%E7%94%9F%E7%89%A9%E7%BE%A4%E7%B3%BB/ID/%E5%9F%BA%E5%B2%A9%E7%89%88)，显示为「中文名 + 英文 ID」），可按中文名 / 英文名 / id 搜索；选目标群系后把选区覆盖列的整列群系改为目标群系。
   - 只有**服务端已加载区块**（地图「加载范围」绿色范围内）能修改；范围随玩家位置与加载设置变化（参考 MCWiki：模拟距离主要控制 tick，渲染距离控制可见/加载；以服务端实际已加载为准）。范围外 / 未加载区块不会生效，也不做内存强制加载/覆写。
-  - 已加载区块：`LevelChunk::_setBiome` 改内存 + 直接写回 LevelDB 的 Data3D/Data2D 并回读校验（`saveLiveChunk` 实测不落盘群系，已修复）；DB 里还没有 Data3D 的新生成区块用内存 `serializeBiomes()` 现场生成 Data3D 写入，不再依赖游戏退出保存；空子区块 0xFF 统一归一化为原群系（避免加载器拒绝整块 Data3D），写入后做「表层 + 顶层」校验与 6 次延迟复核防止并发保存覆盖；同时补写区块版本键 44（0x2a）——只写 43 不写 44 的区块（新生成 / 从未被游戏保存过）重进会被游戏忽略、整块回退默认群系；已有 44 保持原值。
+  - 已加载区块：`LevelChunk::_setBiome` 改内存 + 直接写回 LevelDB 的 Data3D/Data2D 并回读校验（`saveLiveChunk` 实测不落盘群系，已修复）；DB 里还没有 Data3D 的新生成区块用内存 `serializeBiomes()` 现场生成 Data3D 写入，不再依赖游戏退出保存；空子区块 0xFF 统一归一化为原群系（避免加载器拒绝整块 Data3D），写入后做「表层 + 顶层」校验与 6 次延迟复核防止并发保存覆盖；新生成 / 尚未被游戏保存的区块（无版本键 44）会先让游戏完整存盘（saveLiveChunk：方块 + Data3D + 44，并校验落盘）再改写 43——不能只补写 44（v1.5.3 问题：重进会变空区块、方块消失；v1.5.4 修复）；存盘失败或未加载则安全跳过。
   - 未加载区块：默认不勾选「同时修改未加载区块」（未加载区块直接跳过）；仅当 DB 里已有该区块群系数据（以前加载/保存过）时，勾选后才尝试 raw 改写；未保存过数据的新区域不会生效（结果中会提示）。
   - 写后需退出重进（或重载区块）生效，编辑器顶部有提示。
 - **HSA（结构刷怪点）**：读取 / 扫描 / 单点新增（地图右键选点）/ Ctrl+右键多点批量 / 整区块批量 / 区块复制粘贴含 HSA；
