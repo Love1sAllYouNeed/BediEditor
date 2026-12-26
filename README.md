@@ -18,7 +18,7 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 ### LeviLauncher / LeviMC 或 lip（推荐）
 
 - **LeviLauncher**：资源中心 → **LeviMC** → 搜索 `BediEditor` → 选择实例安装。默认变体为 1.26.60 构建；**1.26.51 实例请在模组页面把变体切到 `26_51`**。
-- 仓库账号已由 `damnminecraftxyzxyzxyz-ship-it` 改名为 `Love1sAllYouNeed`（旧链接重定向）。**自 v1.5.0 起 lip 包 ID / 资源页地址迁移到新用户名** `github.com/Love1sAllYouNeed/BediEditor`；1.0.1–1.4.0 历史版本也已于 2026-12-25 统一归档到新 ID 下（版本列表 1.0.1–1.5.3；旧 ID 页不再保留）；旧 ID 安装的用户请安装新 ID 的 v1.5.0+。
+- 仓库账号已由 `damnminecraftxyzxyzxyz-ship-it` 改名为 `Love1sAllYouNeed`（旧链接重定向）。**自 v1.5.0 起 lip 包 ID / 资源页地址迁移到新用户名** `github.com/Love1sAllYouNeed/BediEditor`；1.0.1–1.4.0 历史版本也已于 2026-12-25 统一归档到新 ID 下（版本列表 1.0.1–1.5.1 与 1.5.3（v1.5.2 已撤回）；旧 ID 页不再保留）；旧 ID 安装的用户请安装新 ID 的 v1.5.0+。
 - **lip**：`lip install github.com/Love1sAllYouNeed/BediEditor`（默认 1.26.60）或 `lip install github.com/Love1sAllYouNeed/BediEditor#26_51`（1.26.51）；旧包 ID 仍可安装旧版本。
 - 资源页：<https://levimc.org/zh-Hans/mods/github.com/Love1sAllYouNeed/BediEditor/>（包文件为仓库根 `lip.toml`，两个变体分别对应 1.26.60 与 1.26.51 构建；旧资源页保留旧版本并指向新页）。
 
