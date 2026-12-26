@@ -10,7 +10,7 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 
 > 本项目是非官方社区模组，与 Mojang / Microsoft / LiteLDev 无关。修改世界数据前请先备份存档。
 >
-> 仓库账号已由 `damnminecraftxyzxyzxyz-ship-it` 改名为 `Love1sAllYouNeed`（GitHub 旧链接自动重定向）。**自 v1.5.0 起 lip 包 ID 与资源页地址迁移到新用户名** `github.com/Love1sAllYouNeed/BediEditor`；**1.0.1–1.4.0 历史版本也已于 2026-12-25 统一归档到新 ID 下（资源页版本列表 1.0.1–1.5.2）；旧 ID 页不再保留（旧地址链接失效）**。之前用旧 ID 安装的用户请安装新 ID 的 v1.5.0+。
+> 仓库账号已由 `damnminecraftxyzxyzxyz-ship-it` 改名为 `Love1sAllYouNeed`（GitHub 旧链接自动重定向）。**自 v1.5.0 起 lip 包 ID 与资源页地址迁移到新用户名** `github.com/Love1sAllYouNeed/BediEditor`；**1.0.1–1.4.0 历史版本也已于 2026-12-25 统一归档到新 ID 下（资源页版本列表 1.0.1–1.5.3）；旧 ID 页不再保留（旧地址链接失效）**。之前用旧 ID 安装的用户请安装新 ID 的 v1.5.0+。
 >
 > 仓库：<https://github.com/Love1sAllYouNeed/BediEditor> ・发布包与更新记录见 [Releases](https://github.com/Love1sAllYouNeed/BediEditor/releases) 与 [CHANGELOG.md](CHANGELOG.md)。
 >
@@ -22,11 +22,11 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 
 | 分支 | lip 变体 | Minecraft | LeviLamina Client | 发布包（Releases） |
 |---|---|---|---|---|
-| `main`（本分支） | `""`（默认）、`26_60` | 1.26.60.x | 26.60.x（≥26.60.8） | `BediEditor-v1.5.2-mc1.26.60-ll26.60.x.zip` |
-| [`mc-1.26.51`](https://github.com/Love1sAllYouNeed/BediEditor/tree/mc-1.26.51) | `26_51` | 1.26.51.x | 26.51.9 | `BediEditor-v1.5.2-mc1.26.51-ll26.51.9.zip` |
+| `main`（本分支） | `""`（默认）、`26_60` | 1.26.60.x | 26.60.x（≥26.60.8） | `BediEditor-v1.5.3-mc1.26.60-ll26.60.x.zip` |
+| [`mc-1.26.51`](https://github.com/Love1sAllYouNeed/BediEditor/tree/mc-1.26.51) | `26_51` | 1.26.51.x | 26.51.9 | `BediEditor-v1.5.3-mc1.26.51-ll26.51.9.zip` |
 
 - 两个分支的源码只差 2 个文件（客户端钩子入口、`BlockType::mMaterial` 兼容）；工程、构建命令与文档结构完全相同。
-- 两个构建共用同一个版本标签（如 `v1.5.2`，两个 zip 在同一个 Release 中）；26.51 的差异说明、离线数据核对与实机验证清单见 [`mc-1.26.51` 分支的 `docs/PORTING-26.51.md`](https://github.com/Love1sAllYouNeed/BediEditor/blob/mc-1.26.51/docs/PORTING-26.51.md)。
+- 两个构建共用同一个版本标签（如 `v1.5.3`，两个 zip 在同一个 Release 中）；26.51 的差异说明、离线数据核对与实机验证清单见 [`mc-1.26.51` 分支的 `docs/PORTING-26.51.md`](https://github.com/Love1sAllYouNeed/BediEditor/blob/mc-1.26.51/docs/PORTING-26.51.md)。
 
 ## 安装
 
@@ -57,7 +57,7 @@ lip install github.com/Love1sAllYouNeed/BediEditor#26_51      # 变体 26_51：1
 - 变体：`""`（默认）与 `26_60` = 1.26.60 / LL `>=26.60.8 <26.61.0`；`26_51` = 1.26.51 / LL `26.51.*`（依赖 `LeviLamina#client`）；
 - 资产为各 Release 里的同名 zip（`type = "zip"`，`place` 到 `mods/BediEditor/`）；`[info] tags = ["utility", "management"]`，图标 `logo.png`；
 - 收录：已通过 PR #179 收录；PR #180 把 [`repos.txt`](https://github.com/LiteLDev/liteldev.github.io/blob/main/content/mods/repos.txt) 行更新为 `Love1sAllYouNeed/BediEditor`。
-  **包 ID 迁移与历史版本归档已生效（2026-12-25，无需再提 PR）**：新 ID（`github.com/Love1sAllYouNeed/BediEditor`）是唯一正式条目，**1.0.1–1.5.2 全部版本统一列在新页**（1.0.1–1.4.0 旧标签已改到新 ID 并重新打 tag）；旧 ID 页不再保留（旧地址链接失效）。Launcher 搜索/资源页显示新 ID 的完整版本列表。
+  **包 ID 迁移与历史版本归档已生效（2026-12-25，无需再提 PR）**：新 ID（`github.com/Love1sAllYouNeed/BediEditor`）是唯一正式条目，**1.0.1–1.5.3 全部版本统一列在新页**（1.0.1–1.4.0 旧标签已改到新 ID 并重新打 tag）；旧 ID 页不再保留（旧地址链接失效）。Launcher 搜索/资源页显示新 ID 的完整版本列表。
 
 ## 功能一览
 

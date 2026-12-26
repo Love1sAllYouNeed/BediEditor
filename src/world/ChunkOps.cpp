@@ -43,10 +43,10 @@
 #include <ctime>
 #include <deque>
 #include <filesystem>
-#include <fstream>
 #include <mutex>
 #include <unordered_map>
 #include <utility>
+
 
 
 
@@ -2378,6 +2378,20 @@ bool buildLiveData3d(LevelChunk& chunk, int cx, int cz, int dim, std::string& pa
     return true;
 }
 
+// 确保区块版本键 44 存在（1 字节，当前版本 0x2a=42，与 1.26.x 游戏自身保存一致）。
+// 根因 4（2026-12-26 实测，用户 26.51f）：只写 43（Data3D）却没有 44 的区块（新生成 / 从未被游戏保存过）
+// 在重进世界时会被游戏忽略——整块群系回退成默认群系（表面/深层都读回 desert）；游戏自己保存的区块都带 43+44。
+// 之前只有「游戏刚好在退出前把该区块存盘（补上 44）」的区块才生效，于是出现「近处有的区块改了没效果」。
+// 已有 44 时保持原值；缺失时补 0x2a。所有写 43/45 的路径都调用它。
+void ensureChunkVersion(int cx, int cz, int dim) {
+    auto db = ll::service::getDBStorage();
+    if (!db) return;
+    std::string ver;
+    if (db->loadData(chunkDbKey(cx, cz, dim, 44), ver, DBHelpers::Category::Chunk) && !ver.empty()) return;
+    db->saveData(chunkDbKey(cx, cz, dim, 44), std::string(1, static_cast<char>(0x2a)), DBHelpers::Category::Chunk);
+    diag::log("Chunk version: added key 44 (0x2a) for chunk (%d,%d) dim=%d", cx, cz, dim);
+}
+
 // 直接改写 LevelDB 里该区块的群系数据。返回 0=没有群系数据，1=改了 Data3D，2=改了 Data2D，-1=失败
 int editRawBiomeDb(int cx, int cz, int dim, uint8_t const* selectedCols, int targetId) {
     auto db = ll::service::getDBStorage();
@@ -2387,6 +2401,7 @@ int editRawBiomeDb(int cx, int cz, int dim, uint8_t const* selectedCols, int tar
         std::string out;
         if (!applyTargetToData3d(raw3d, selectedCols, targetId, out)) return -1;
         db->saveData(chunkDbKey(cx, cz, dim, 43), std::move(out), DBHelpers::Category::Chunk);
+        ensureChunkVersion(cx, cz, dim);
         return 1;
     }
     std::string raw2d;
@@ -2395,6 +2410,7 @@ int editRawBiomeDb(int cx, int cz, int dim, uint8_t const* selectedCols, int tar
             if (selectedCols[i]) raw2d[512 + i] = static_cast<char>(targetId);
         }
         db->saveData(chunkDbKey(cx, cz, dim, 45), std::move(raw2d), DBHelpers::Category::Chunk);
+        ensureChunkVersion(cx, cz, dim);
         return 2;
     }
     return 0;
@@ -2692,6 +2708,7 @@ void processBiomeRechecks() {
                     }
                     if (good) {
                         db->saveData(chunkDbKey(r.cx, r.cz, r.dim, 43), std::move(out), DBHelpers::Category::Chunk);
+                        ensureChunkVersion(r.cx, r.cz, r.dim);
                         rewrote = true;
                         dbv     = rawDbBiomeAt(r.cx, r.cz, r.dim, r.colIdx, r.sampleRel);
                         dbTop   = rawDbBiomeAt(r.cx, r.cz, r.dim, r.colIdx, kTopRel);
@@ -2791,6 +2808,7 @@ int persistLoadedBiome(
                 if (ok) {
                     if (auto db = ll::service::getDBStorage()) {
                         db->saveData(chunkDbKey(cx, cz, dim, 43), std::move(out), DBHelpers::Category::Chunk);
+                        ensureChunkVersion(cx, cz, dim);
                         live     = 1;
                         after    = rawDbBiomeAt(cx, cz, dim, colIdx, sampleRel);
                         afterTop = rawDbBiomeAt(cx, cz, dim, colIdx, kTopRel);

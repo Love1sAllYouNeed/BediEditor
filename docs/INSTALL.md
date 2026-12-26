@@ -7,9 +7,9 @@
   也可用深链：`levimc://install/github.com/Love1sAllYouNeed/BediEditor?side=client`（1.26.51 加 `&variant=26_51`；1.0.1–1.4.0 历史版本也统一在新 ID 下）。
 - **lip 包管理器**：`lip install github.com/Love1sAllYouNeed/BediEditor`（默认变体 = 1.26.60 / LL 26.60.x）；
   1.26.51：`lip install github.com/Love1sAllYouNeed/BediEditor#26_51`；历史版本同样用新 ID 安装：`lip install github.com/Love1sAllYouNeed/BediEditor@1.4.0`（旧包 ID 已随旧 ID 页下线）。
-- **资源页**：<https://levimc.org/zh-Hans/mods/github.com/Love1sAllYouNeed/BediEditor/>（包文件为仓库根 `lip.toml`；v1.5.0 起包 ID 迁移到新用户名；2026-12-25 起 1.0.1–1.4.0 历史版本也已统一归档到新 ID，资源页版本列表 1.0.1–1.5.2；旧 ID 页不再保留）。
+- **资源页**：<https://levimc.org/zh-Hans/mods/github.com/Love1sAllYouNeed/BediEditor/>（包文件为仓库根 `lip.toml`；v1.5.0 起包 ID 迁移到新用户名；2026-12-25 起 1.0.1–1.4.0 历史版本也已统一归档到新 ID，资源页版本列表 1.0.1–1.5.3；旧 ID 页不再保留）。
 - 两种 lip 变体：`""`（默认）与 `26_60` = 1.26.60 / LL `>=26.60.8 <26.61.0`；`26_51` = 1.26.51 / LL `26.51.*`（依赖 `LeviLamina#client`）。
-  安装资产分别是 Release 里的 `BediEditor-v1.5.2-mc1.26.60-ll26.60.x.zip` / `BediEditor-v1.5.2-mc1.26.51-ll26.51.9.zip`，安装到 `mods/BediEditor/`。
+  安装资产分别是 Release 里的 `BediEditor-v1.5.3-mc1.26.60-ll26.60.x.zip` / `BediEditor-v1.5.3-mc1.26.51-ll26.51.9.zip`，安装到 `mods/BediEditor/`。
 ## 安装（发布包 / 开发版手动安装）
 
 1. 下载 Releases 里对应版本的 zip 解压（得到 `BediEditor/` 文件夹），或构建完成后（见 docs/BUILD.md）把 `dist/mods/BediEditor/` 整个目录复制到
@@ -100,6 +100,10 @@
     - 写入后校验选中列的**表层 + 顶层（rel 383）**，并登记 6 次延迟复核（0.7 / 1.2 / 2 / 3.5 / 6 / 10 秒）：
       若游戏并发保存把旧群系 / 空层写回 DB，且区块仍加载、内存仍是目标群系，就用内存重新序列化并重写 DB。
       日志：`Biome save: chunk ... raw kind=... live=... db=表层/顶层`、`Biome recheck: ...`。
+    - **区块版本键 44（0x2a）**：所有写 43（Data3D）/ 45（Data2D）的路径（已加载区块回写、新生成区块现场写回、延迟复核重写、未加载 raw 改写）
+      都会确保键 **44（1 字节，当前值 `0x2a`=42）** 存在：已有则保持原值，缺失则补写（日志 `Chunk version: added key 44 (0x2a)`）。
+      实测：只写 43 不写 44 的区块（新生成 / 从未被游戏保存过）在重进世界时会被游戏忽略，整块群系回退成默认群系——这是 v1.5.3 及之前
+      「近处区块改了没效果 / 不规则选区只改了一部分」的根因（补 44 后，新生成区块写入后直接杀进程重进也能读回目标群系）。
   - **可编辑范围**：只有服务端已加载的区块（地图「加载范围」绿色范围内）能修改群系。区块随玩家位置加载/卸载，
     范围与加载设置有关（参考 MCWiki：基岩版模拟距离主要控制 tick，渲染距离控制可见/加载；实测加载范围 ≈ 渲染距离 + 2 的圆角方形）；
     地图「加载范围」按服务端实际已加载区块实时标出（不做内存强制加载/覆写）。范围外 / 未加载区块不会生效。
@@ -176,15 +180,17 @@
   配套服务端模组（自定义网络包），在路线图中。
 - **未加载区块无法修改群系**：玩家未加载的区域（地图「加载范围」范围外）没有服务端区块，无法改内存；也没有存档数据时 raw 改写不会生效；
   请在地图「加载范围」内选择可加载区块（范围随玩家位置与渲染/模拟距离设置变化；不采用内存强制加载/覆写）。
+- **v1.5.3 已撤回**：v1.5.3 的群系写回缺少区块版本键 44，导致「近处区块改了没效果」；请使用 **v1.5.3**。
+  若之前用 v1.5.3/旧版改过群系但重进没生效：用 v1.5.3 重新执行一次群系修改即可（会补写 44；旧版写入但被游戏忽略的未选中列群系以游戏实际加载为准）。
 - 尚未在真实游戏内验证（构建通过 + 静态审查完成）。首次进游戏如有异常请回报：
   现象 + 是否单人/联机 + 崩溃日志（若有）。
 
-## 当前构建（v1.5.2 正式版）
+## 当前构建（v1.5.3 正式版）
 
-- 发布包：GitHub **Releases** 页的 `BediEditor-v1.5.2-mc1.26.60-ll26.60.x.zip`（解压到 `<instance>/mods/` 即可）
+- 发布包：GitHub **Releases** 页的 `BediEditor-v1.5.3-mc1.26.60-ll26.60.x.zip`（解压到 `<instance>/mods/` 即可）
 - release: `dist/mods/BediEditor/BediEditor.dll`（26.60 主线）
-  SHA-256 `9941A920D52298FE772D337CE5433E4F9D425E87552BE4395164B9E1AB414A47`
-- 1.26.51 兼容版见 Releases 页 `BediEditor-v1.5.2-mc1.26.51-ll26.51.9.zip`（源码在 `mc-1.26.51` 分支；差异与验证清单见该分支 `docs/PORTING-26.51.md`）
+  SHA-256 `1C8AB56FC8C4A57E29B80AF47EF528E0459527208F05C4970870C74BA419D74B`
+- 1.26.51 兼容版见 Releases 页 `BediEditor-v1.5.3-mc1.26.51-ll26.51.9.zip`（源码在 `mc-1.26.51` 分支；差异与验证清单见该分支 `docs/PORTING-26.51.md`）
 
 ## 界面说明（1.3.0）
 
