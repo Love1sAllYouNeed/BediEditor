@@ -1,6 +1,6 @@
 <p align="center"><img src="logo.png" width="128" alt="BediEditor logo"></p>
 
-# BediEditor 1.5.3（Minecraft 1.26.51 兼容版）
+# BediEditor 1.5.5（Minecraft 1.26.51 兼容版）
 
 Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 模组，ImGui 界面）。
 功能对齐 BedrockMap：地图、群系编辑、HSA（结构刷怪点）、区块复制粘贴、结构导出/导入、
@@ -8,17 +8,19 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 
 - **本分支**：`mc-1.26.51`（根目录布局；26.60 主线在 [`main`](https://github.com/Love1sAllYouNeed/BediEditor/tree/main) 分支）
 - **兼容版本**：Minecraft **1.26.51.x** + LeviLamina Client **26.51.9**
-  （对应发布包 `BediEditor-v1.5.3-mc1.26.51-ll26.51.9.zip`，与 26.60 构建在同一个 Release）
+  （对应发布包 `BediEditor-v1.5.5-mc1.26.51-ll26.51.9.zip`，与 26.60 构建在同一个 Release）
 - 本版 DLL SHA-256：`4ED47C76AD2691728F5B9C95675836291CCBFF0FEE83E8A9A9BB1500D48CDF54`
 - 与 `main`（26.60）的功能/源码差异只有 2 个文件（客户端钩子入口、`BlockType::mMaterial` 兼容），
   详见 `docs/PORTING-26.51.md`。
+
+- **下界（dim=1）地图 / HSA / 多窗口**：下界地图与整区块 HSA 从屋顶下方（y≤111）向下找可见方块，显示岩浆海/下界地形/平台（不再只显示屋顶基岩）；下界默认类型为「1 下界要塞」（2 沼泽小屋 / 3 海底神殿 / 5 掠夺者前哨站仅主世界结构，选错会红字提示）；多选框时 HSA 的「当前区块」/读取/整区块批量按最近一次加选框定位（不再用包围框中心）；独立窗口中的下拉菜单弹层始终在最前、可正常点选。
 
 ## 安装
 
 ### LeviLauncher / LeviMC 或 lip（推荐）
 
 - **LeviLauncher**：资源中心 → **LeviMC** → 搜索 `BediEditor` → 选择实例安装。默认变体为 1.26.60 构建；**1.26.51 实例请在模组页面把变体切到 `26_51`**。
-- 仓库账号已由 `damnminecraftxyzxyzxyz-ship-it` 改名为 `Love1sAllYouNeed`（旧链接重定向）。**自 v1.5.0 起 lip 包 ID / 资源页地址迁移到新用户名** `github.com/Love1sAllYouNeed/BediEditor`；1.0.1–1.4.0 历史版本也已于 2026-12-25 统一归档到新 ID 下（版本列表 1.0.1–1.5.4 中除已撤回的 v1.5.2 外（v1.5.3 有已知问题，建议用 v1.5.4）；旧 ID 页不再保留）；旧 ID 安装的用户请安装新 ID 的 v1.5.0+。
+- 仓库账号已由 `damnminecraftxyzxyzxyz-ship-it` 改名为 `Love1sAllYouNeed`（旧链接重定向）。**自 v1.5.0 起 lip 包 ID / 资源页地址迁移到新用户名** `github.com/Love1sAllYouNeed/BediEditor`；1.0.1–1.4.0 历史版本也已于 2026-12-25 统一归档到新 ID 下（版本列表 1.0.1–1.5.5 中除已撤回的 v1.5.2 外（v1.5.3 有已知问题，建议用 v1.5.5）；旧 ID 页不再保留）；旧 ID 安装的用户请安装新 ID 的 v1.5.0+。
 - **lip**：`lip install github.com/Love1sAllYouNeed/BediEditor`（默认 1.26.60）或 `lip install github.com/Love1sAllYouNeed/BediEditor#26_51`（1.26.51）；旧包 ID 仍可安装旧版本。
 - 资源页：<https://levimc.org/zh-Hans/mods/github.com/Love1sAllYouNeed/BediEditor/>（包文件为仓库根 `lip.toml`，两个变体分别对应 1.26.60 与 1.26.51 构建；旧资源页保留旧版本并指向新页）。
 
@@ -41,7 +43,7 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 - **导航栏**：经典页签可拖动排序 / 拖出独立窗口 / 拖回合并（带动画，独立窗口置前）；**设置 → 顶部导航栏 → 重置导航栏布局**可恢复原始顺序、合并全部独立窗口并回到地图页；胶囊导航按住按钮轻微放大。**主窗口位置/大小、页签顺序与独立窗口布局随 `ui.json` 持久化**（关闭游戏重开恢复；换分辨率自动钳制到可见范围）。
 - **群系**：地图选方块读取群系；群系列表带**中文译名**（参照 [MCWiki「生物群系/ID/基岩版」](https://zh.minecraft.wiki/w/%E7%94%9F%E7%89%A9%E7%BE%A4%E7%B3%BB/ID/%E5%9F%BA%E5%B2%A9%E7%89%88)，显示为「中文名 + 英文 ID」），可按中文名 / 英文名 / id 搜索；选目标群系后把选区覆盖列的整列群系改为目标群系。
   - 只有**服务端已加载区块**（地图「加载范围」绿色范围内）能修改；范围随玩家位置与加载设置变化（参考 MCWiki：模拟距离主要控制 tick，渲染距离控制可见/加载；以服务端实际已加载为准）。范围外 / 未加载区块不会生效，也不做内存强制加载/覆写。
-  - 已加载区块：`_setBiome` 改内存 + 直接写回 LevelDB 的 Data3D/Data2D 并回读校验；DB 尚无 Data3D 的新生成区块用内存 `serializeBiomes()` 现场生成 Data3D 写入；空子区块 0xFF 归一化为原群系（调色板混 255 会被加载器拒绝），写入后做表层 + 顶层校验与 6 次延迟复核；新生成 / 尚未被游戏保存的区块（无版本键 44）会先让游戏完整存盘（saveLiveChunk：方块 + Data3D + 44，并校验落盘）再改写 43——不能只补写 44（v1.5.3 问题：重进会变空区块、方块消失；v1.5.4 修复）；存盘失败或未加载则安全跳过。
+  - 已加载区块：`_setBiome` 改内存 + 直接写回 LevelDB 的 Data3D/Data2D 并回读校验；DB 尚无 Data3D 的新生成区块用内存 `serializeBiomes()` 现场生成 Data3D 写入；空子区块 0xFF 归一化为原群系（调色板混 255 会被加载器拒绝），写入后做表层 + 顶层校验与 6 次延迟复核；新生成 / 尚未被游戏保存的区块（无版本键 44）会先让游戏完整存盘（saveLiveChunk：方块 + Data3D + 44，并校验落盘）再改写 43——不能只补写 44（v1.5.3 问题：重进会变空区块、方块消失；v1.5.5 修复）；存盘失败或未加载则安全跳过。
   - 未加载区块：默认不勾选「同时修改未加载区块」；仅当 DB 里已有该区块群系数据（以前加载/保存过）时，勾选后才尝试 raw 改写；未保存过数据的新区域不会生效（结果中会提示）。
   - **写后需退出重进（或重载区块）生效**，编辑器顶部显示提示。
 - **HSA（硬编码结构刷怪区域）**：读取/扫描/单点新增（地图右键选点，默认刷新点 = 方块上方一格）/

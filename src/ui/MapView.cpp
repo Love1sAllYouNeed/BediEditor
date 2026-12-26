@@ -206,7 +206,12 @@ void MapView::onLeaveWorld() {
 }
 
 uint64_t MapView::chunkKey(int cx, int cz, int dim) const {
-    return (uint64_t(uint32_t(cx)) << 32) | uint32_t(cz) | (uint64_t(dim & 0xFF) << 56);
+    // 注意：dim 放最高 8 位、cx/cz 各用 24 位有符号（±838 万区块，足够）。
+    // 旧实现把 dim 直接 OR 进 cx 的高字节：正坐标下界区块（cx>0）的 key 高 32 位被 dim 污染，
+    // 周期清理时解出的 cx 变成 1677 万 → 下界正坐标区块每 600 帧被全部清空（地图缓存=0、反复重扫）。
+    return (uint64_t(uint32_t(dim) & 0xFFu) << 56)
+         | (uint64_t(uint32_t(cx) & 0xFFFFFFu) << 32)
+         | uint64_t(uint32_t(cz) & 0xFFFFFFu);
 }
 
 void MapView::markChunkDirty(int cx, int cz, int dim) {
@@ -276,6 +281,11 @@ bool MapView::scanChunk(int cx, int cz) {
         const int   subCount = static_cast<int>(subs.size());
         using SharedTypes::v1_26_20::MaterialType;
 
+        // 下界（dim=1）：高度图常指向屋顶/越界的 128（或 126），照高度图扫会只显示最顶层基岩。
+        // 下界改为从屋顶下方（yMax-17，1.26.x 为 111）向下找第一个可见方块：忽略屋顶/天花板，
+        // 地图显示真正的下界内部（岩浆海、下界地形、y=32 平台等）；Ctrl+右键多选的 Y 也随之正确。
+        bool const nether = (w.dimId == 1);
+
         // 首个扫描区块的地表采样诊断（只记一次）
         static bool                          sFirstLogged = false;
         int                                  dbgMinH = 9999, dbgMaxH = -9999;
@@ -290,9 +300,12 @@ bool MapView::scanChunk(int cx, int cz) {
                     chunk->mHeightmap.get()[idx].mVal,
                     chunk->mRenderHeightmap.get()[idx].mVal
                 ) + minY;
+                int const startY = nether
+                    ? std::min<int>(hRaw, std::max<int>(minY, region->mMaxHeight - 17))
+                    : hRaw;
 
-                // 地表相关子区块都未加载（占位符）则本列无数据
-                {
+                if (!nether) {
+                    // 地表相关子区块都未加载（占位符）则本列无数据
                     int  r1 = (hRaw - minY) >> 4;
                     int  r2 = (hRaw - 1 - minY) >> 4;
                     bool p1 = (r1 < 0 || r1 >= subCount || subs[r1].isPlaceHolderSubChunk());
@@ -302,13 +315,29 @@ bool MapView::scanChunk(int cx, int cz) {
                         continue;
                     }
                 }
-                // 从高度图所在格往下找第一个可见方块：植物 / 树叶 / 水 / 雪层都算；
-                // 玻璃 / 结构空位 / 屏障 / 传送门 是透视方块，继续往下看（与 BedrockMap 一致）
+                // 从起始高度往下找第一个可见方块：植物 / 树叶 / 水 / 雪层都算；
+                // 玻璃 / 结构空位 / 屏障 / 传送门 是透视方块，继续往下看（与 BedrockMap 一致）。
+                // 下界从屋顶下方开始扫描；若仍碰到基岩（屋顶下凸/兜底）先记下、继续找非基岩方块，整列只有基岩才用它。
                 std::string   tn;
+                std::string   fbName;
                 ChunkBlockPos local{static_cast<uchar>(x), ChunkLocalHeight{0}, static_cast<uchar>(z)};
-                int           surfY = hRaw;
-                bool          found = false;
-                for (int step = 0, y = hRaw; step < 12 && y >= minY; ++step, --y) {
+                ChunkBlockPos fbLocal = local;
+                int           surfY   = startY;
+                int           fbY     = startY;
+                bool          found   = false;
+                bool          haveFb  = false;
+                int const     stepCap = nether ? (region->mMaxHeight - minY) : 12;
+                int           y       = startY;
+                for (int step = 0; step < stepCap && y >= minY; ++step) {
+                    if (nether) {
+                        int const r = (y - minY) >> 4;
+                        if (r < 0 || r >= subCount || subs[r].isPlaceHolderSubChunk()) {
+                            // 整段子区块为占位/空气：跳过该子区块（y = 上一子区块顶部）
+                            int const rr = (r < 0) ? 0 : (r >= subCount ? subCount : r);
+                            y            = minY + rr * 16 - 1;
+                            continue;
+                        }
+                    }
                     ChunkBlockPos const loc(
                         static_cast<uchar>(x),
                         ChunkLocalHeight{static_cast<short>(y - chunk->mMin->y)},
@@ -316,12 +345,26 @@ bool MapView::scanChunk(int cx, int cz) {
                     );
                     Block const& b  = chunk->getBlock(loc);
                     std::string  nm = b.getTypeName();
-                    if (nm == "minecraft:air" || nm == "minecraft:client_request_placeholder_block") continue;
+                    if (nm == "minecraft:air" || nm == "minecraft:client_request_placeholder_block") {
+                        --y;
+                        continue;
+                    }
                     // 1.26.51 的 BlockType::mMaterial 是 Material 对象；1.26.60 是 TypedStorage 包装（支持 ->）
                     auto const& bt = b.getBlockType();
                     auto        mt = blockMaterialType(bt);
                     if (mt == MaterialType::Glass || mt == MaterialType::StructureVoid
                         || mt == MaterialType::Barrier || mt == MaterialType::Portal) {
+                        --y;
+                        continue;
+                    }
+                    if (nether && nm == "minecraft:bedrock") {
+                        if (!haveFb) {
+                            haveFb  = true;
+                            fbName  = nm;
+                            fbLocal = loc;
+                            fbY     = y;
+                        }
+                        --y;
                         continue;
                     }
                     tn    = std::move(nm);
@@ -330,13 +373,19 @@ bool MapView::scanChunk(int cx, int cz) {
                     found = true;
                     break;
                 }
+                if (!found && haveFb) {
+                    found = true;
+                    tn    = std::move(fbName);
+                    local = fbLocal;
+                    surfY = fbY;
+                }
                 if (!found) {
                     fresh.rgba[idx] = 0;
                     continue;
                 }
                 if (!sFirstLogged) {
-                    dbgMinH = std::min(dbgMinH, hRaw);
-                    dbgMaxH = std::max(dbgMaxH, hRaw);
+                    dbgMinH = std::min(dbgMinH, startY);
+                    dbgMaxH = std::max(dbgMaxH, startY);
                     ++dbgCounts[tn];
                 }
                 fresh.heights[idx] = static_cast<int16_t>(surfY);
@@ -540,8 +589,10 @@ void MapView::onPlayerUpdate() {
     if (mFrame % 600 == 0) {
         std::lock_guard<std::mutex> lock(mCacheMutex);
         for (auto it = mChunks.begin(); it != mChunks.end();) {
-            int cx = static_cast<int>(it->first >> 32);
-            int cz = static_cast<int>(it->first & 0xFFFFFFFFu);
+            int cx = static_cast<int>((it->first >> 32) & 0xFFFFFFu);
+            int cz = static_cast<int>(it->first & 0xFFFFFFu);
+            if (cx & 0x800000) cx |= ~0xFFFFFF;
+            if (cz & 0x800000) cz |= ~0xFFFFFF;
             if (std::abs(cx - pcx) > kScanRadius + 4 || std::abs(cz - pcz) > kScanRadius + 4) {
                 it = mChunks.erase(it);
             } else {
