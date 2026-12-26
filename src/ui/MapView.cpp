@@ -274,9 +274,10 @@ bool MapView::scanChunk(int cx, int cz) {
         const int   subCount = static_cast<int>(subs.size());
         using SharedTypes::v1_26_20::MaterialType;
 
-        // 下界（dim=1）：高度图常指向屋顶/越界的 128（或 126），照高度图扫会只显示最顶层基岩。
-        // 下界改为从屋顶下方（yMax-17，1.26.x 为 111）向下找第一个可见方块：忽略屋顶/天花板，
-        // 地图显示真正的下界内部（岩浆海、下界地形、y=32 平台等）；Ctrl+右键多选的 Y 也随之正确。
+        // 下界（dim=1）：高度图常指向屋顶/越界的 128（或 126），照高度图扫会只显示最顶层基岩；
+        // 固定从屋顶下方（y=111）扫仍可能扫到天花板（如 (34,20) 的 y=111 下界岩）。
+        // 改为「以玩家当前高度为准」：从玩家脚下方块所在 Y 向下找第一个可见方块，玩家上下移动即切换显示层；
+        // 地图显示玩家所在层的平台/地形/岩浆海，Ctrl+右键多选与 HSA 的 Y 也都落在玩家所在层。
         bool const nether = (w.dimId == 1);
 
         // 首个扫描区块的地表采样诊断（只记一次）
@@ -293,8 +294,10 @@ bool MapView::scanChunk(int cx, int cz) {
                     chunk->mHeightmap.get()[idx].mVal,
                     chunk->mRenderHeightmap.get()[idx].mVal
                 ) + minY;
-                int const startY = nether
-                    ? std::min<int>(hRaw, std::max<int>(minY, region->mMaxHeight - 17))
+                // 下界以玩家当前高度为准（玩家脚下方块所在 Y）；主世界沿用高度图
+                int const playerY = static_cast<int>(std::floor(w.playerY));
+                int const startY  = nether
+                    ? std::clamp(playerY, minY, region->mMaxHeight - 1)
                     : hRaw;
 
                 if (!nether) {

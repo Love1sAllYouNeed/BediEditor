@@ -39,6 +39,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -48,6 +49,7 @@
 #include <mutex>
 #include <unordered_map>
 #include <utility>
+
 #include <thread>
 
 
@@ -1705,9 +1707,9 @@ bool stepHsaScan(Job& job, Clock::time_point deadline) {
 // 批量添加整区块 HSA（仿 BedrockMap 的那批女巫塔 HSA：每个区块一个盒，满区块 X/Z，Y=世界底..该区块地表）
 // HSA 批量用的“地表”高度：
 // - 主世界：沿用区块高度图（heightmap 是地表上方第一格空气，地表方块在 -1）。
-// - 下界：高度图常指向屋顶/越界（128），直接用会把整区块 HSA 放到屋顶（y≈121）而刷不出东西；
-//   改为从屋顶下方（yMax-17，1.26.x 为 111）向下找第一个非空气方块，跳过基岩屋顶（仅整列只有基岩时兜底），
-//   与地图的下界扫描规则一致：y=32 的刷怪平台 → top=32 → spawnY=33。
+// - 下界：高度图常指向屋顶/越界（128），直接从屋顶下（y=111）扫也可能扫到天花板；
+//   改为「以玩家当前高度为准」：从玩家脚下方块所在 Y 向下找第一个非空气方块（与地图扫描一致），
+//   玩家站在/飞到哪一层，整区块 HSA 就落在那一层（如站在 y=55 地面 → top=54 → spawnY=55）。
 int hsaTopY(LevelChunk* chunk, int lx, int lz, int dim, int yMin, int yMax) {
     if (dim != 1) {
         auto const& hm   = chunk->mHeightmap.get();
@@ -1719,7 +1721,9 @@ int hsaTopY(LevelChunk* chunk, int lx, int lz, int dim, int yMin, int yMax) {
     }
     auto const& subs     = chunk->mSubChunks.get();
     int const   subCount = static_cast<int>(subs.size());
-    int         y        = std::min<int>(yMax - 1, std::max<int>(yMin, yMax - 17));
+    // 下界以玩家当前高度为准（与地图扫描一致）
+    int const   pY       = static_cast<int>(std::floor(world().playerY));
+    int         y        = std::clamp(pY, yMin, yMax - 1);
     int         fallback = -1000000;
     while (y >= yMin) {
         int const r = (y - yMin) >> 4;
@@ -1837,7 +1841,7 @@ bool stepHsaBatchAdd(Job& job, Clock::time_point deadline) {
         job.hsaReplace ? 1 : 0
     );
     job.result = "已为 " + std::to_string(job.placed) + " 个区块添加整区块 HSA（类型 " + std::to_string(job.hsaType)
-               + "；刷新点 = 各区块中心列地表上方一格（下界取屋顶下方最高方块），盒子 Y = 刷新点±" + std::to_string(std::clamp(job.hsaHalf, 1, 64))
+               + "；刷新点 = 各区块中心列地表上方一格（下界以玩家当前高度为准，取玩家所在层向下最高方块），盒子 Y = 刷新点±" + std::to_string(std::clamp(job.hsaHalf, 1, 64))
                + "）" + (job.hsaReplace ? "；已替换原有 HSA" : "") + "；已存在 " + std::to_string(job.beSet)
                + " 个，跳过未加载 " + std::to_string(job.skipped)
                + " 个区块；已写入 LevelDB 57 号键；退出重进后生效（或重新加载区块）"
