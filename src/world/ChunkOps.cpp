@@ -16,6 +16,7 @@
 #include <mc/world/level/BlockPos.h>
 #include <mc/world/level/BlockSource.h>
 #include <mc/world/level/ChunkBlockPos.h>
+#include <mc/world/level/ChunkLocalHeight.h>
 #include <mc/world/level/Level.h>
 #include <mc/world/level/biome/Biome.h>
 #include <mc/world/level/biome/biome_color_sampling/BiomeColorSampling.h>
@@ -28,6 +29,7 @@
 #include <mc/world/level/block/states/BlockStateInstance.h>
 #include <mc/world/level/chunk/ChunkSource.h>
 #include <mc/world/level/chunk/LevelChunk.h>
+#include <mc/world/level/chunk/SubChunk.h>
 #include <mc/world/level/levelgen/structure/BoundingBox.h>
 #include <mc/world/level/levelgen/v1/HardcodedSpawnAreaType.h>
 #include <mc/world/level/storage/DBStorage.h>
@@ -1701,6 +1703,52 @@ bool stepHsaScan(Job& job, Clock::time_point deadline) {
 }
 
 // 批量添加整区块 HSA（仿 BedrockMap 的那批女巫塔 HSA：每个区块一个盒，满区块 X/Z，Y=世界底..该区块地表）
+// HSA 批量用的“地表”高度：
+// - 主世界：沿用区块高度图（heightmap 是地表上方第一格空气，地表方块在 -1）。
+// - 下界：高度图常指向屋顶/越界（128），直接用会把整区块 HSA 放到屋顶（y≈121）而刷不出东西；
+//   改为从屋顶下方（yMax-17，1.26.x 为 111）向下找第一个非空气方块，跳过基岩屋顶（仅整列只有基岩时兜底），
+//   与地图的下界扫描规则一致：y=32 的刷怪平台 → top=32 → spawnY=33。
+int hsaTopY(LevelChunk* chunk, int lx, int lz, int dim, int yMin, int yMax) {
+    if (dim != 1) {
+        auto const& hm   = chunk->mHeightmap.get();
+        int const   hIdx = lz * 16 + lx;
+        int         top  = (hIdx < static_cast<int>(hm.size()) ? static_cast<int>(hm[hIdx].mVal) + yMin - 1 : yMin);
+        if (top < yMin) top = yMin;
+        if (top > yMax) top = yMax;
+        return top;
+    }
+    auto const& subs     = chunk->mSubChunks.get();
+    int const   subCount = static_cast<int>(subs.size());
+    int         y        = std::min<int>(yMax - 1, std::max<int>(yMin, yMax - 17));
+    int         fallback = -1000000;
+    while (y >= yMin) {
+        int const r = (y - yMin) >> 4;
+        if (r < 0 || r >= subCount || subs[r].isPlaceHolderSubChunk()) {
+            int const rr = (r < 0) ? 0 : (r >= subCount ? subCount : r);
+            y            = yMin + rr * 16 - 1;
+            continue;
+        }
+        ChunkBlockPos const loc(
+            static_cast<uchar>(lx),
+            ChunkLocalHeight{static_cast<short>(y - chunk->mMin->y)},
+            static_cast<uchar>(lz)
+        );
+        Block const& b  = chunk->getBlock(loc);
+        std::string  nm = b.getTypeName();
+        if (nm == "minecraft:air" || nm == "minecraft:client_request_placeholder_block") {
+            --y;
+            continue;
+        }
+        if (nm == "minecraft:bedrock") {
+            if (fallback == -1000000) fallback = y;
+            --y;
+            continue;
+        }
+        return y;
+    }
+    return fallback != -1000000 ? fallback : yMin;
+}
+
 bool stepHsaBatchAdd(Job& job, Clock::time_point deadline) {
     BlockSource* region = currentServerRegion();
     if (!region) return failJob(job, "单人服务端不可用");
@@ -1739,9 +1787,7 @@ bool stepHsaBatchAdd(Job& job, Clock::time_point deadline) {
         // 刷新点 = 区块中心列（本地 8,8）地表上方一格；盒子以刷新点为中心（Y = spawnY-half .. spawnY+half-1）
         // 注意：高度图值 = 地表上方第一格（空气），所以地表方块在 heightmap-1，刷新点（站立位）= heightmap
         int const   half    = std::clamp(job.hsaHalf, 1, 64);
-        int const   hIdx    = 8 * 16 + 8;
-        auto const& hm      = chunk->mHeightmap.get();
-        int         topCent = (hIdx < static_cast<int>(hm.size()) ? static_cast<int>(hm[hIdx].mVal) + yMin - 1 : yMin);
+        int         topCent = hsaTopY(chunk, 8, 8, job.dim, yMin, yMax);
         if (topCent < yMin) topCent = yMin;
         if (topCent > yMax) topCent = yMax;
         int spawnY = std::clamp(topCent + 1, yMin + half, yMax - half + 1);
@@ -1791,11 +1837,15 @@ bool stepHsaBatchAdd(Job& job, Clock::time_point deadline) {
         job.hsaReplace ? 1 : 0
     );
     job.result = "已为 " + std::to_string(job.placed) + " 个区块添加整区块 HSA（类型 " + std::to_string(job.hsaType)
-               + "；刷新点 = 各区块中心列地表上方一格，盒子 Y = 刷新点±" + std::to_string(std::clamp(job.hsaHalf, 1, 64))
+               + "；刷新点 = 各区块中心列地表上方一格（下界取屋顶下方最高方块），盒子 Y = 刷新点±" + std::to_string(std::clamp(job.hsaHalf, 1, 64))
                + "）" + (job.hsaReplace ? "；已替换原有 HSA" : "") + "；已存在 " + std::to_string(job.beSet)
                + " 个，跳过未加载 " + std::to_string(job.skipped)
                + " 个区块；已写入 LevelDB 57 号键；退出重进后生效（或重新加载区块）"
-               + (job.skipped > 0 ? "（未加载区块请走近后再批量添加）" : "");
+               + (job.skipped > 0 ? "（未加载区块请走近后再批量添加）" : "")
+               + (job.dim == 1 && job.hsaType != 1
+                      ? "；注意：下界只有类型 1（下界要塞）会生成对应刷怪点，当前类型 " + std::to_string(job.hsaType)
+                            + " 通常不会在下界生效"
+                      : "");
     if (job.placed > 0 || job.beSet > 0) {
         setReloadHint("HSA 已修改（批量）：退出重进后生效（或重新加载区块）");
     }
@@ -1889,7 +1939,11 @@ bool stepHsaAddAt(Job& job) {
                + "（X " + std::to_string(box.x1) + ".." + std::to_string(box.x2) + "，Y " + std::to_string(box.y1) + ".."
                + std::to_string(box.y2) + "，Z " + std::to_string(box.z1) + ".." + std::to_string(box.z2) + "，类型 "
                + std::to_string(box.type) + "）；区块 (" + std::to_string(cx) + ", " + std::to_string(cz) + ") 现有 "
-               + std::to_string(existing.size()) + " 个盒子；已写入 LevelDB 57 号键；退出重进后生效（或重新加载区块）";
+               + std::to_string(existing.size()) + " 个盒子；已写入 LevelDB 57 号键；退出重进后生效（或重新加载区块）"
+               + (job.dim == 1 && job.hsaType != 1
+                      ? "；注意：下界只有类型 1（下界要塞）会生成对应刷怪点，当前类型 " + std::to_string(job.hsaType)
+                            + " 通常不会在下界生效"
+                      : "");
     if (!dup) {
         setReloadHint("HSA 已修改（新增 1 个刷新点）：退出重进后生效（或重新加载区块）");
     }
@@ -1992,7 +2046,11 @@ bool stepHsaAddAtMany(Job& job, Clock::time_point deadline) {
                + std::to_string(job.hsaType) + "；刷新点 = 各方块上方 " + std::to_string(yOff) + " 格，盒子边长 "
                + std::to_string(half * 2) + " 以刷新点为中心）；涉及 " + std::to_string(job.groupCount) + " 个区块，新增 "
                + std::to_string(job.placed) + " 个盒子" + (job.beSet > 0 ? "，已存在 " + std::to_string(job.beSet) + " 个" : "")
-               + "；已写入 LevelDB 57 号键；退出重进后生效（或重新加载区块）";
+               + "；已写入 LevelDB 57 号键；退出重进后生效（或重新加载区块）"
+               + (job.dim == 1 && job.hsaType != 1
+                      ? "；注意：下界只有类型 1（下界要塞）会生成对应刷怪点，当前类型 " + std::to_string(job.hsaType)
+                            + " 通常不会在下界生效"
+                      : "");
     if (job.placed > 0) {
         setReloadHint("HSA 已修改（批量 " + std::to_string(job.placed) + " 个刷新点）：退出重进后生效（或重新加载区块）");
     }

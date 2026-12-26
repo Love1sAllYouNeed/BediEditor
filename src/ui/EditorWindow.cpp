@@ -90,7 +90,7 @@ void EditorWindow::draw() {
     // 主窗口不可见（折叠）时跳过本帧主窗口内容；独立页签窗口仍在下面继续绘制
     if (visible) {
         if (ImGui::BeginMenuBar()) {
-            ImGui::TextUnformatted("BediEditor 1.5.4");
+            ImGui::TextUnformatted("BediEditor 1.5.5");
             ImGui::EndMenuBar();
         }
 
@@ -635,7 +635,7 @@ void EditorWindow::drawInspectorTab() {
 }
 
 void EditorWindow::drawAboutTab() {
-    ImGui::TextUnformatted("BediEditor 1.5.4");
+    ImGui::TextUnformatted("BediEditor 1.5.5");
     ImGui::TextUnformatted("游戏内世界编辑器（LeviLamina Client），功能对齐 BedrockMap。");
     ImGui::Separator();
 
@@ -661,6 +661,7 @@ void EditorWindow::drawAboutTab() {
             "按住页签左右拖动可调整顺序（其他页签滑动让位、插入处显示主题色指示条）；把页签拖到主窗口外松开 → 该页在新窗口打开（淡入放大）；"
             "把新窗口的页签或标题栏拖回主窗口（页签栏内按落点插入，内容区恢复原位置）→ 合并；点独立窗口的 X 或「合并回主窗口」按钮也会合并（窗口收进页签的动画）；"
             "拖动中页签以半透明幽灵跟随光标并提示「新建窗口 / 合并回主窗口」；独立窗口始终显示在主窗口之上（不会被主窗口盖住找不到），点 X / 「合并回主窗口」/ 拖标题栏均可收回。"
+"独立窗口里的下拉菜单（如 HSA 新增类型）等弹层始终显示在最前，不会被其他独立窗口盖住，可正常点选。"
             "切到胶囊导航时，所有独立窗口会自动合并回主窗口；胶囊导航按住某项时该项会轻微放大（约 +10% 宽、上下 +2.4px，带平滑动画，受「导航胶囊滑动 / 页签滑动」开关控制）。"
             "「设置 → 顶部导航栏 → 重置导航栏布局」：恢复原始顺序（地图 方块信息 实体 玩家 结构 区块 群系 设置 关于）、合并所有独立窗口、回到地图页，并清除已保存的页签布局。"
             "页面切换时内容区域淡入（约 0.18s），不会瞬间硬切。"
@@ -742,6 +743,7 @@ void EditorWindow::drawAboutTab() {
         ImGui::BulletText(
             "地图 Ctrl+右键可多选方块（橙色标记，再点同一方块取消），「批量添加 HSA 到地图多选的方块」按当前类型 / 半宽 / Y偏移"
             "一次给多个位置加刷新点（按区块分组追加到各自区块的 HSA 列表）。"
+"下界（dim=1）多选的 Y 取「屋顶下方可见顶面」（见下方下界说明），不会再选到屋顶基岩或越界高度。"
         );
         ImGui::BulletText(
             "复制 / 粘贴区块默认同时复制 HSA：按区块内相对坐标搬到目标区块、替换目标原有 HSA（可取消「粘贴时同时复制 HSA」）；"
@@ -751,6 +753,17 @@ void EditorWindow::drawAboutTab() {
             "限制与生效：整区块批量加 HSA、区块复制 / 粘贴、结构导出 / 导入需要对应区块已在服务端加载（约玩家周围 10 区块）；"
             "单点 / 多点加 HSA 只写 DB、不要求区块已加载。HSA 写入后重载区块或重进游戏生效（写入成功后编辑器顶部会显示"
             "「退出重进后生效」提示）；读取结果会注明来源，「扫描附近 HSA」统计 LevelDB 与区块内存两种来源。"
+);
+ImGui::TextWrapped(
+"下界（dim=1）说明：下界高度图常指向屋顶/越界（128 或 126），照高度图扫描只会显示最顶层基岩。地图与整区块 HSA 改为从屋顶下方"
+"（yMax-17，本版本 y=111）向下找第一个可见方块：地图显示岩浆海/下界地形/平台（例如 y=32 的刷怪平台 → 地表 32、整区块 HSA 刷新点 33），"
+"不再显示屋顶基岩或 y>111 的屋顶建筑；Ctrl+右键多选的 Y 也随之正确。下界只有「1 下界要塞」会生成对应刷怪点（2 沼泽小屋 / 3 海底神殿 /"
+"5 掠夺者前哨站属主世界结构）；新增类型下拉在切换到下界时自动默认「1 下界要塞」，选其他类型会红字提示，写入结果也会附注提醒。"
+"整区块批量 HSA 的刷新点取区块中心列（8,8）屋顶下方最高方块上方一格，盒子以刷新点为中心 ±半宽。"
+);
+ImGui::TextWrapped(
+"选区与多窗口：HSA 的「当前区块」/「读取当前区块 HSA」/整区块批量按最近一次加选框定位（多选框时不再用全部选框的包围框中心，"
+"避免读到两个选框之间不属于任何选框的区块）；独立窗口中的下拉菜单等弹层会始终显示在最前，不会被其他独立窗口盖住而点不中。"
         );
     }
 
@@ -827,7 +840,7 @@ void EditorWindow::drawAboutTab() {
         ImGui::TextWrapped(
             "参考：bedrock-dev/BedrockMap（功能与格式）、bedrock-level（LevelDB / HSA / mcstructure 格式）、"
             "CoralFans-Dev/CoralMap（DX11 / ImGui 接入，CC0）、LeviLamina（加载器）。"
-            "BediEditor 1.5.4，MIT 许可。"
+            "BediEditor 1.5.5，MIT 许可。"
         );
     }
 }

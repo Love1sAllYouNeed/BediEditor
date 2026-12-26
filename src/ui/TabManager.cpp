@@ -852,6 +852,14 @@ void TabManager::drawDetachedWindows(Style const& st, std::function<void(int pag
     if (mDrag.active && mDrag.fromDetached && !ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
         resetDrag();
     }
+
+    // 多窗口模式下拉菜单（ComboBox 弹层等）被藏在后面点不中：
+    // 每个独立窗口在绘制开头都会 BringWindowToDisplayFront（保证盖在主窗口上），
+    // 于是后面绘制的独立窗口会把前面窗口刚打开的弹层压到下面。所有独立窗口画完后，
+    // 把当前打开的弹层重新提到最前；下一帧的命中测试也会以弹层优先，下拉即可正常点选。
+    for (int i = 0; i < g.OpenPopupStack.Size; ++i) {
+        if (g.OpenPopupStack[i].Window) ImGui::BringWindowToDisplayFront(g.OpenPopupStack[i].Window);
+    }
 }
 
 // ---------------------------------------------------------------------------

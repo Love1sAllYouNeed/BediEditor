@@ -55,16 +55,35 @@ void ChunkPanel::draw() {
     ImGui::Separator();
 
     // ---- 当前操作区块 ----
-    int  curCx = 0, curCz = 0;
-    bool haveCur = false;
-    if (sel.valid) {
+    // 多选框（加选/减选多次）时，选区紧包围框中心可能落在两个选框之间（例如 (15,9)），
+    // 既不是任何一个选框的区块；HSA 读取 / 整区块批量按「最近一次加选框」定位，避免读错区块/覆盖中间区域。
+    auto const   selOps  = map.selectionOps();
+    SelOp const* recentOp = nullptr;
+    for (auto const& o : selOps) {
+        if (o.add) recentOp = &o;
+    }
+    if (!recentOp && !selOps.empty()) recentOp = &selOps.back();
+    int     curCx = 0, curCz = 0;
+    bool    haveCur = false;
+    SelRect curRect{};
+    bool    haveRect = false;
+    if (recentOp) {
+        curRect  = recentOp->r;
+        haveRect = true;
         // 选区中心：先取 X/Z 中点再换算区块（注意不能把 x1+x2 直接 >>4，那会把区块坐标翻倍）
-        int midX = (sel.x1 + sel.x2) / 2;
-        int midZ = (sel.z1 + sel.z2) / 2;
+        int midX = (curRect.x1 + curRect.x2) / 2;
+        int midZ = (curRect.z1 + curRect.z2) / 2;
         curCx    = midX >> 4;
         curCz    = midZ >> 4;
         haveCur  = true;
-        ImGui::Text("当前区块：(%d, %d)（来自选区中心 %d, %d）", curCx, curCz, midX, midZ);
+        if (selOps.size() > 1) {
+            ImGui::Text(
+                "当前区块：(%d, %d)（来自最近一次选框中心 %d, %d；共 %zu 个选框操作，HSA 读取/整区块批量按最近一次选框定位）",
+                curCx, curCz, midX, midZ, selOps.size()
+            );
+        } else {
+            ImGui::Text("当前区块：(%d, %d)（来自选框中心 %d, %d）", curCx, curCz, midX, midZ);
+        }
     } else if (pk.valid) {
         curCx   = pk.x >> 4;
         curCz   = pk.z >> 4;
@@ -208,16 +227,36 @@ void ChunkPanel::draw() {
 
     // 新增 HSA：① 在选中方块处新增（刷新点 = 选中方块上方 yOff 格，默认 +1）；② 批量整区块
     {
-        static int  s_newType = 1; // 默认「2 沼泽小屋（女巫塔）」
+        static int  s_newType = 1; // 主世界默认「2 沼泽小屋（女巫塔）」；下界自动默认「1 下界要塞」
+        static int  s_lastDim = -999;
         static int  s_half    = 8; // 盒子半宽/半高：8 → 16×16×16 立方体，以刷新点为中心
         static int  s_yOff    = 1; // 刷新点 = 选中方块 y + Y 偏移（默认 +1：站在选中方块上面）
         static bool s_replace = false; // 批量时是否替换该区块原有 HSA
+        // 切换维度时给对应维度的默认类型：下界只有「1 下界要塞」会在下界生效；2/3/5 是主世界结构
+        if (s_lastDim != w.dimId) {
+            s_lastDim = w.dimId;
+            s_newType = (w.dimId == 1) ? 0 : 1;
+        }
         int const   halfClamp = std::clamp(s_half, 1, 64);
         int const   yOffClamp = std::clamp(s_yOff, -64, 64);
         int const   selTypeVal = kHsaTypes[std::clamp(s_newType, 0, kHsaTypeCount - 1)];
 
-        ImGui::SetNextItemWidth(150.0f);
+        ImGui::SetNextItemWidth(180.0f);
         ImGui::Combo("新增类型", &s_newType, kHsaNames, kHsaTypeCount);
+        {
+            char const* typeHint = w.dimId == 1
+                ? "下界：只有「1 下界要塞」会生成下界要塞的刷怪点；2 沼泽小屋 / 3 海底神殿 / 5 掠夺者前哨站 仅对应主世界结构。"
+                : "主世界：2 沼泽小屋 / 3 海底神殿 / 5 掠夺者前哨站 对应主世界结构；1 下界要塞 用于下界。";
+            hints::tipLast(typeHint);
+            hints::descLine(typeHint);
+        }
+        if (w.dimId == 1 && selTypeVal != 1) {
+            ImGui::TextColored(
+                UiTheme::getInstance().errText(),
+                "当前类型「%s」通常不会在下界生效；下界请选「1 下界要塞」。",
+                kHsaNames[std::clamp(s_newType, 0, kHsaTypeCount - 1)]
+            );
+        }
         ImGui::SameLine();
         ImGui::SetNextItemWidth(110.0f);
         ImGui::InputInt("半宽", &s_half, 0);
@@ -286,11 +325,12 @@ void ChunkPanel::draw() {
         if (ImGui::Button("批量：给选区覆盖的区块加整区块 HSA")) {
             if (haveCur) {
                 int bx1, bz1, bx2, bz2;
-                if (sel.valid) {
-                    bx1 = sel.x1;
-                    bz1 = sel.z1;
-                    bx2 = sel.x2;
-                    bz2 = sel.z2;
+                if (haveRect) {
+                    // 多选框时只按最近一次加选框（与「当前区块」一致），避免把两个选框之间的大片区域也加上 HSA
+                    bx1 = curRect.x1;
+                    bz1 = curRect.z1;
+                    bx2 = curRect.x2;
+                    bz2 = curRect.z2;
                 } else {
                     bx1 = curCx * 16;
                     bz1 = curCz * 16;
@@ -300,7 +340,7 @@ void ChunkPanel::draw() {
                 ops::requestHsaBatchAdd(bx1, bz1, bx2, bz2, w.dimId, selTypeVal, s_replace);
             }
         }
-        hints::tipLast("给选区覆盖的每个区块添加整区块 HSA（满区块）；刷新点 = 区块中心地表上方一格。");
+        hints::tipLast("给选区覆盖的每个区块添加整区块 HSA（满区块）；刷新点 = 区块中心列地表上方一格（下界取屋顶下方最高方块，避免屋顶基岩/平台误差）；多选框时按最近一次选框定位。");
         if (hints::inlineDesc()) {
             ImGui::SameLine();
             ImGui::TextDisabled("（满区块；刷新点 = 区块中心地表上方一格）");
