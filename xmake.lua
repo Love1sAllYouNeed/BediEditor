@@ -28,7 +28,7 @@ end
 
 target("BediEditor")
     add_rules("@levibuildscript/linkrule")
-    add_rules("@levibuildscript/modpacker", {modVersion = "1.5.5"})
+    add_rules("@levibuildscript/modpacker", {modVersion = "1.5.6"})
 
     add_packages("levilamina-client-sdk", "imgui", "nlohmann_json", "stb")
 

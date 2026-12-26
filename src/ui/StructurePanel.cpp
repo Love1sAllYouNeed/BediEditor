@@ -41,7 +41,13 @@ void StructurePanel::draw() {
         ImGui::Text("正在执行：%s", st.label.c_str());
         ImGui::ProgressBar(st.progress, ImVec2(-1.0f, 0.0f));
     } else if (!st.message.empty()) {
-        ImGui::TextColored(st.error ? UiTheme::getInstance().errText() : UiTheme::getInstance().okText(), "%s", st.message.c_str());
+        // 长结果自动换行，避免被窗口右边缘截断（读取 HSA / 群系 / 结构等长文案）
+        ImVec4 const col = st.error ? UiTheme::getInstance().errText() : UiTheme::getInstance().okText();
+        ImGui::PushStyleColor(ImGuiCol_Text, col);
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextUnformatted(st.message.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::PopStyleColor();
     }
     ImGui::Separator();
 

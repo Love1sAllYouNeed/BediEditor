@@ -50,7 +50,13 @@ void ChunkPanel::draw() {
         ImGui::Text("正在执行：%s", st.label.c_str());
         ImGui::ProgressBar(st.progress, ImVec2(-1.0f, 0.0f));
     } else if (!st.message.empty()) {
-        ImGui::TextColored(st.error ? UiTheme::getInstance().errText() : UiTheme::getInstance().okText(), "%s", st.message.c_str());
+        // 长结果自动换行，避免被窗口右边缘截断（读取 HSA / 群系 / 结构等长文案）
+        ImVec4 const col = st.error ? UiTheme::getInstance().errText() : UiTheme::getInstance().okText();
+        ImGui::PushStyleColor(ImGuiCol_Text, col);
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextUnformatted(st.message.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::PopStyleColor();
     }
     ImGui::Separator();
 
@@ -77,10 +83,12 @@ void ChunkPanel::draw() {
         curCz    = midZ >> 4;
         haveCur  = true;
         if (selOps.size() > 1) {
+            ImGui::PushTextWrapPos(0.0f);
             ImGui::Text(
                 "当前区块：(%d, %d)（来自最近一次选框中心 %d, %d；共 %zu 个选框操作，HSA 读取/整区块批量按最近一次选框定位）",
                 curCx, curCz, midX, midZ, selOps.size()
             );
+            ImGui::PopTextWrapPos();
         } else {
             ImGui::Text("当前区块：(%d, %d)（来自选框中心 %d, %d）", curCx, curCz, midX, midZ);
         }
@@ -340,7 +348,7 @@ void ChunkPanel::draw() {
                 ops::requestHsaBatchAdd(bx1, bz1, bx2, bz2, w.dimId, selTypeVal, s_replace);
             }
         }
-        hints::tipLast("给选区覆盖的每个区块添加整区块 HSA（满区块）；刷新点 = 区块中心列地表上方一格（下界取屋顶下方最高方块，避免屋顶基岩/平台误差）；多选框时按最近一次选框定位。");
+        hints::tipLast("给选区覆盖的每个区块添加整区块 HSA（满区块）；刷新点 = 区块中心列地表上方一格（下界以玩家当前高度为准，取玩家所在层向下最高方块）；多选框时按最近一次选框定位。");
         if (hints::inlineDesc()) {
             ImGui::SameLine();
             ImGui::TextDisabled("（满区块；刷新点 = 区块中心地表上方一格）");
