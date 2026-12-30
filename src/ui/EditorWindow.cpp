@@ -90,7 +90,7 @@ void EditorWindow::draw() {
     // 主窗口不可见（折叠）时跳过本帧主窗口内容；独立页签窗口仍在下面继续绘制
     if (visible) {
         if (ImGui::BeginMenuBar()) {
-            ImGui::TextUnformatted("BediEditor 1.6.0");
+            ImGui::TextUnformatted("BediEditor 1.7.0");
             ImGui::EndMenuBar();
         }
 
@@ -635,7 +635,7 @@ void EditorWindow::drawInspectorTab() {
 }
 
 void EditorWindow::drawAboutTab() {
-    ImGui::TextUnformatted("BediEditor 1.6.0");
+    ImGui::TextUnformatted("BediEditor 1.7.0");
     ImGui::TextUnformatted("游戏内世界编辑器（LeviLamina Client），功能对齐 BedrockMap。");
     ImGui::Separator();
 
@@ -737,12 +737,17 @@ void EditorWindow::drawAboutTab() {
             "盒子为边长 2×半宽（默认 8 → 16×16×16）的立方体、以刷新点为中心；Y偏移 / 半宽可调。"
         );
         ImGui::BulletText(
+            "「重复添加 HSA」：不勾选（默认）时先替换（清空）目标区块原有 HSA 再添加本次 HSA；勾选时保留原有 HSA、直接原地追加，"
+            "允许完全相同/重复的盒子叠加（HSA 可在原地叠加，读取列表与 CoralFans 等工具可看到多个）。该开关对「在选中方块位置新增」"
+            "「批量添加 HSA 到地图多选的方块」「批量：给选区覆盖的区块加整区块 HSA」均生效；区块粘贴仍按原规则替换目标 HSA。"
+        );
+        ImGui::BulletText(
             "「批量：给选区覆盖的区块加整区块 HSA」：X/Z 满区块、刷新点 = 区块中心列地表上方一格、Y 以刷新点为中心 ±半宽；"
-            "可勾选「批量时替换该区块原有 HSA」。"
+            "按「重复添加 HSA」决定替换该区块原有 HSA 还是保留并原地追加（允许重复）。"
         );
         ImGui::BulletText(
             "地图 Ctrl+右键可多选方块（橙色标记，再点同一方块取消），「批量添加 HSA 到地图多选的方块」按当前类型 / 半宽 / Y偏移"
-            "一次给多个位置加刷新点（按区块分组追加到各自区块的 HSA 列表）。"
+            "一次给多个位置加刷新点（按区块分组；不勾选「重复添加 HSA」时先替换各区块原有 HSA，勾选时保留并原地追加）。"
 "下界（dim=1）多选的 Y 取「玩家当前高度向下的可见顶面」（见下方下界说明），不再选到屋顶基岩/天花板或越界高度。"
         );
         ImGui::BulletText(
@@ -753,6 +758,11 @@ void EditorWindow::drawAboutTab() {
             "限制与生效：整区块批量加 HSA、区块复制 / 粘贴、结构导出 / 导入需要对应区块已在服务端加载（约玩家周围 10 区块）；"
             "单点 / 多点加 HSA 只写 DB、不要求区块已加载。HSA 写入后重载区块或重进游戏生效（写入成功后编辑器顶部会显示"
             "「退出重进后生效」提示）；读取结果会注明来源，「扫描附近 HSA」统计 LevelDB 与区块内存两种来源。"
+);
+        ImGui::TextWrapped(
+            "读取列表：读取到的 HSA 放在可滚动列表中显示（像群系列表一样，防止页面过长）；拖动列表下方分隔条调整高度（80–600 px，默认 200 px），"
+            "双击恢复默认 200 px，也可在设置页 → 布局 → HSA 列表高度调整；重复叠加的条目会逐个列出，标题显示重复数量，读取结果也会注明「其中 N 个为重复叠加」。"
+            "「扫描附近 HSA」的区块列表同样放在可滚动列表中。"
 );
 ImGui::TextWrapped(
 "下界（dim=1）说明：下界高度图常指向屋顶/越界（128 或 126），照高度图只会显示最顶层基岩；固定从屋顶下方（y=111）扫也可能扫到天花板。"
@@ -844,7 +854,7 @@ ImGui::TextWrapped(
             "参考：bedrock-dev/BedrockMap（功能与格式）、bedrock-level（LevelDB / HSA / mcstructure 格式）、"
             "CoralFans-Dev/CoralMap（DX11 / ImGui 接入，CC0）、LeviLamina（加载器）；"
             "NBT 标签中文注解参考 Minecraft Wiki《基岩版存档格式》（实体格式 / 方块实体格式 / 物品格式）。"
-            "BediEditor 1.6.0，MIT 许可。"
+            "BediEditor 1.7.0，MIT 许可。"
         );
     }
 }

@@ -38,6 +38,7 @@ struct UiSettings {
     bool  nbtZhAnnotations = true;                   // NBT 树标签旁显示中文注解（参考 MCWiki 基岩版存档格式）
     int   descMode   = 1;                            // 页面描述：0=保留控件旁文字描述，1=精简（移入悬停提示）
     float biomeListHeight = 180.0f;                  // 群系列表高度（可在群系页拖动分隔条调整；80..600）
+    float hsaListHeight   = 200.0f;                  // HSA 读取结果列表高度（可在区块页拖动分隔条调整；80..600）
     // ---- 经典页签布局（可拖动排序 / 拖出为新窗口；仅经典页签模式）----
     std::vector<int>                tabOrder;      // 主窗口页签顺序（page id；空 = 默认 0..8）
     std::vector<DetachedTabSetting> detachedTabs;  // 独立窗口（按页）
@@ -62,6 +63,8 @@ public:
     static constexpr int kDescModeCompact   = 1; // 精简：描述移入悬停提示
     static constexpr float kMinBiomeListHeight = 80.0f;
     static constexpr float kMaxBiomeListHeight = 600.0f;
+    static constexpr float kMinHsaListHeight   = 80.0f;
+    static constexpr float kMaxHsaListHeight   = 600.0f;
 
     static char const* accentPresetName(int index);
     static ImVec4      accentPresetColor(int index);

@@ -229,7 +229,7 @@ void SettingsPanel::draw() {
 
     // ---- 布局 ----
     char const* const layoutDesc =
-        "群系列表高度：也可在「群系」页直接拖动列表下方的分隔条调整（80–600 px）；这里与拖动同步，并随设置保存。";
+        "群系列表高度与 HSA 读取列表高度：也可在「群系」页 / 「区块」页直接拖动列表下方的分隔条调整（80–600 px；HSA 列表默认 200 px）；这里与拖动同步，并随设置保存。";
     hints::section("布局", layoutDesc);
     {
         int bh = static_cast<int>(std::lround(std::clamp(s.biomeListHeight, UiTheme::kMinBiomeListHeight, UiTheme::kMaxBiomeListHeight)));
@@ -241,6 +241,17 @@ void SettingsPanel::draw() {
         ImGui::SameLine();
         ImGui::TextUnformatted("群系列表高度");
         hints::tipLast(layoutDesc);
+    }
+    {
+        int hh = static_cast<int>(std::lround(std::clamp(s.hsaListHeight, UiTheme::kMinHsaListHeight, UiTheme::kMaxHsaListHeight)));
+        ImGui::SetNextItemWidth(240.0f);
+        if (ImGui::SliderInt("##hsaListHeight", &hh, static_cast<int>(UiTheme::kMinHsaListHeight), static_cast<int>(UiTheme::kMaxHsaListHeight), "%d px")) {
+            s.hsaListHeight = static_cast<float>(hh);
+            changed         = true;
+        }
+        ImGui::SameLine();
+        ImGui::TextUnformatted("HSA 列表高度");
+        hints::tipLast("HSA 读取结果列表高度（默认 200 px，80–600）；也可在「区块」页拖动 HSA 列表下方分隔条调整，并随设置保存。");
     }
     if (hints::inlineDesc()) ImGui::TextDisabled("%s", layoutDesc);
 

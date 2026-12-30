@@ -59,15 +59,17 @@ void requestHsaSave(int cx, int cz, int dim, std::vector<HsaBox> boxes);
 
 // HSA：批量给选区覆盖的每个已加载区块放一个“整区块”盒子。
 // 刷新点 = 区块中心列（本地 8,8）地表上方一格；盒子 X/Z 为整区块，Y = 刷新点 ± half（以刷新点为中心）。
-// replaceExisting=true 时先清空该区块原有 HSA
-void requestHsaBatchAdd(int x1, int z1, int x2, int z2, int dim, int type, bool replaceExisting);
+// duplicate=false（默认）：先替换（清空）该区块原有 HSA 再添加本次盒子；
+// duplicate=true（「重复添加 HSA」）：保留原有 HSA 并原地追加，允许完全相同/重复的盒子叠加。
+void requestHsaBatchAdd(int x1, int z1, int x2, int z2, int dim, int type, bool duplicate = false);
 // HSA：在指定方块处新增一个刷怪点盒子。
 // 刷新点 = 方块 (x, y+yOff, z)（默认 yOff=1，即选中方块顶面西北角）；盒子为边长 2*half 的立方体、以刷新点为中心
-// （游戏按“盒子中心 X/Z 列、盒子 Y 范围内最高的可生成位置”作为刷新点）
-void requestHsaAddAt(int x, int y, int z, int halfSize, int yOff, int dim, int type);
+// （游戏按“盒子中心 X/Z 列、盒子 Y 范围内最高的可生成位置”作为刷新点）。
+// duplicate=false：替换该区块原有 HSA；duplicate=true：保留原有并原地追加（允许重复叠加）。
+void requestHsaAddAt(int x, int y, int z, int halfSize, int yOff, int dim, int type, bool duplicate = false);
 // HSA：对多个方块位置批量新增刷怪点（地图 Ctrl+右键多选）；规则同 requestHsaAddAt，
-// 按区块分组追加到各自区块的 HSA 列表（LevelDB 57 号键）
-void requestHsaAddAtMany(std::vector<HsaPoint> const& points, int halfSize, int yOff, int dim, int type);
+// 按区块分组写入各自区块的 HSA 列表（LevelDB 57 号键）；duplicate 语义同上（false=替换各区块原有 HSA，true=保留并原地追加）。
+void requestHsaAddAtMany(std::vector<HsaPoint> const& points, int halfSize, int yOff, int dim, int type, bool duplicate = false);
 
 // HSA：扫描附近区块，找出哪些区块带有 HSA（提示用户去读那个区块）
 struct HsaChunkHit {
