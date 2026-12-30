@@ -219,7 +219,9 @@ void ChunkPanel::draw() {
         s_scanHits = ops::hsaScan();
     }
     if (!s_scanHits.empty()) {
-        ImGui::Text("附近含 HSA 的区块（点「选中并读取」）：");
+        ImGui::Text("附近含 HSA 的区块（点「选中并读取」；可滚动）：");
+        float const scanH = std::min(150.0f, 28.0f + 24.0f * static_cast<float>(s_scanHits.size()));
+        ImGui::BeginChild("##hsaScanHits", ImVec2(-1.0f, scanH), true);
         for (auto const& h : s_scanHits) {
             ImGui::PushID(h.cx * 100003 + h.cz);
             ImGui::BulletText("区块 (%d, %d)：%d 个 HSA 区域", h.cx, h.cz, h.boxes);
@@ -231,6 +233,7 @@ void ChunkPanel::draw() {
             }
             ImGui::PopID();
         }
+        ImGui::EndChild();
     }
 
     // 新增 HSA：① 在选中方块处新增（刷新点 = 选中方块上方 yOff 格，默认 +1）；② 批量整区块
@@ -239,7 +242,7 @@ void ChunkPanel::draw() {
         static int  s_lastDim = -999;
         static int  s_half    = 8; // 盒子半宽/半高：8 → 16×16×16 立方体，以刷新点为中心
         static int  s_yOff    = 1; // 刷新点 = 选中方块 y + Y 偏移（默认 +1：站在选中方块上面）
-        static bool s_replace = false; // 批量时是否替换该区块原有 HSA
+        static bool s_dup     = false; // 重复添加 HSA：false=替换目标区块原有 HSA；true=保留原有并原地追加（允许重复叠加）
         // 切换维度时给对应维度的默认类型：下界只有「1 下界要塞」会在下界生效；2/3/5 是主世界结构
         if (s_lastDim != w.dimId) {
             s_lastDim = w.dimId;
@@ -248,6 +251,21 @@ void ChunkPanel::draw() {
         int const   halfClamp = std::clamp(s_half, 1, 64);
         int const   yOffClamp = std::clamp(s_yOff, -64, 64);
         int const   selTypeVal = kHsaTypes[std::clamp(s_newType, 0, kHsaTypeCount - 1)];
+
+        {
+            char const* const dupHint =
+                "不勾选（默认）：先替换目标区块原有 HSA，再添加本次 HSA；勾选：保留原有 HSA，直接原地追加（允许相同/重复盒子叠加，读取列表与 CoralFans 等工具中可见多个）。"
+                "对「在选中方块位置新增」「批量添加 HSA 到地图多选的方块」「整区块批量添加」均生效；区块粘贴仍按原规则替换目标 HSA。";
+            ImGui::Checkbox("重复添加 HSA", &s_dup);
+            hints::tipLast(dupHint);
+            if (hints::inlineDesc()) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("（不勾选=替换原有 HSA；勾选=保留原有并原地追加、允许重复叠加）");
+            } else {
+                ImGui::SameLine();
+                hints::hintIcon(dupHint, "##hsaDupHelp");
+            }
+        }
 
         ImGui::SetNextItemWidth(180.0f);
         ImGui::Combo("新增类型", &s_newType, kHsaNames, kHsaTypeCount);
@@ -281,7 +299,8 @@ void ChunkPanel::draw() {
                     halfClamp,
                     yOffClamp,
                     w.dimId,
-                    selTypeVal
+                    selTypeVal,
+                    s_dup
                 );
             }
         }
@@ -311,7 +330,7 @@ void ChunkPanel::draw() {
                     std::vector<ops::HsaPoint> pts;
                     pts.reserve(mps.size());
                     for (auto const& mp : mps) pts.push_back(ops::HsaPoint{mp.x, mp.y, mp.z});
-                    ops::requestHsaAddAtMany(pts, halfClamp, yOffClamp, w.dimId, selTypeVal);
+                    ops::requestHsaAddAtMany(pts, halfClamp, yOffClamp, w.dimId, selTypeVal, s_dup);
                 }
             }
             ImGui::SameLine();
@@ -328,8 +347,6 @@ void ChunkPanel::draw() {
             }
         }
 
-        ImGui::Checkbox("批量时替换该区块原有 HSA", &s_replace);
-        ImGui::SameLine();
         if (ImGui::Button("批量：给选区覆盖的区块加整区块 HSA")) {
             if (haveCur) {
                 int bx1, bz1, bx2, bz2;
@@ -345,10 +362,10 @@ void ChunkPanel::draw() {
                     bx2 = bx1 + 15;
                     bz2 = bz1 + 15;
                 }
-                ops::requestHsaBatchAdd(bx1, bz1, bx2, bz2, w.dimId, selTypeVal, s_replace);
+                ops::requestHsaBatchAdd(bx1, bz1, bx2, bz2, w.dimId, selTypeVal, s_dup);
             }
         }
-        hints::tipLast("给选区覆盖的每个区块添加整区块 HSA（满区块）；刷新点 = 区块中心列地表上方一格（下界以玩家当前高度为准，取玩家所在层向下最高方块）；多选框时按最近一次选框定位。");
+        hints::tipLast("给选区覆盖的每个区块添加整区块 HSA（满区块）；刷新点 = 区块中心列地表上方一格（下界以玩家当前高度为准，取玩家所在层向下最高方块）；多选框时按最近一次选框定位；按上方「重复添加 HSA」决定替换还是原地追加。");
         if (hints::inlineDesc()) {
             ImGui::SameLine();
             ImGui::TextDisabled("（满区块；刷新点 = 区块中心地表上方一格）");
@@ -371,8 +388,42 @@ void ChunkPanel::draw() {
 
     bool sameChunk = hsa.valid && haveCur && hsa.cx == curCx && hsa.cz == curCz;
     if (sameChunk) {
-        ImGui::Text("区块 (%d, %d) 当前有 %zu 个 HSA 区域：", s_curCx, s_curCz, s_boxes.size());
+        int dupCount = 0;
+        for (size_t i = 0; i < s_boxes.size(); ++i) {
+            for (size_t j = 0; j < i; ++j) {
+                auto const& a = s_boxes[i];
+                auto const& b = s_boxes[j];
+                if (a.x1 == b.x1 && a.y1 == b.y1 && a.z1 == b.z1 && a.x2 == b.x2 && a.y2 == b.y2 && a.z2 == b.z2
+                    && a.type == b.type) {
+                    ++dupCount;
+                    break;
+                }
+            }
+        }
+        std::string hdr = "区块 (" + std::to_string(s_curCx) + ", " + std::to_string(s_curCz) + ") 当前有 "
+                        + std::to_string(s_boxes.size()) + " 个 HSA 区域";
+        if (dupCount > 0) hdr += "（含 " + std::to_string(dupCount) + " 个重复叠加）";
+        hdr += "：";
+        ImGui::TextUnformatted(hdr.c_str());
+        if (hints::inlineDesc()) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("（列表可滚动；拖动下方分隔条调整高度，双击恢复默认 200 px）");
+        } else {
+            ImGui::SameLine();
+            hints::hintIcon(
+                "读取结果在滚动列表中显示（像群系列表）；拖动列表下方分隔条调整高度，双击恢复默认 200 px（也可在设置页 → 布局 → HSA 列表高度调整）。"
+                "重复添加的相同盒子会逐个列出，标题显示重复数量。",
+                "##hsaListHelp"
+            );
+        }
+
+        UiTheme&    theme = UiTheme::getInstance();
+        float const listH = std::clamp(theme.settings().hsaListHeight, UiTheme::kMinHsaListHeight, UiTheme::kMaxHsaListHeight);
+        ImGui::BeginChild("##hsaBoxList", ImVec2(-1.0f, listH), true);
         int removeAt = -1;
+        if (s_boxes.empty()) {
+            ImGui::TextDisabled("该区块没有 HSA 区域（可用下方「添加 HSA 区域」后再保存）");
+        }
         for (int i = 0; i < static_cast<int>(s_boxes.size()); ++i) {
             auto& b = s_boxes[i];
             ImGui::PushID(i);
@@ -413,8 +464,38 @@ void ChunkPanel::draw() {
             if (ImGui::SmallButton("删除")) removeAt = i;
             ImGui::PopID();
         }
+        ImGui::EndChild();
         if (removeAt >= 0) {
             s_boxes.erase(s_boxes.begin() + removeAt);
+        }
+
+        // ---- HSA 读取列表高度拖拽分隔条（与群系列表一致）----
+        {
+            ImVec2 const p0 = ImGui::GetCursorScreenPos();
+            float const  w  = ImGui::GetContentRegionAvail().x;
+            ImGui::InvisibleButton("##hsaListSplitter", ImVec2(w, 9.0f));
+            bool const hovered = ImGui::IsItemHovered();
+            bool const active  = ImGui::IsItemActive();
+            if (hovered || active) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+            if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                theme.settings().hsaListHeight = 200.0f; // 双击恢复默认高度
+                theme.commit();
+            } else if (active) {
+                float const ny = std::clamp(listH + ImGui::GetIO().MouseDelta.y, UiTheme::kMinHsaListHeight, UiTheme::kMaxHsaListHeight);
+                if (ny != theme.settings().hsaListHeight) theme.settings().hsaListHeight = ny;
+            }
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            float const cx = p0.x + w * 0.5f;
+            ImVec4 const grip = (hovered || active) ? theme.accent() : ImGui::GetStyleColorVec4(ImGuiCol_Separator);
+            ImU32 const  gc   = ImGui::GetColorU32(grip);
+            for (int i = -1; i <= 1; ++i) {
+                float const gx = cx + static_cast<float>(i) * 7.0f;
+                dl->AddRectFilled(ImVec2(gx - 2.0f, p0.y + 3.5f), ImVec2(gx + 2.0f, p0.y + 5.2f), gc, 1.0f);
+            }
+            if (hovered && !active) hints::tooltip("拖动调整 HSA 列表高度；双击恢复默认 200 px（也可在设置页 → 布局 → HSA 列表高度调整）");
+            static bool s_hsaDragWasActive = false;
+            if (s_hsaDragWasActive && !active) theme.commit(); // 松手后保存
+            s_hsaDragWasActive = active;
         }
 
         if (ImGui::Button("添加 HSA 区域")) {

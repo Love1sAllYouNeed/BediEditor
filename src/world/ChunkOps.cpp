@@ -292,7 +292,7 @@ struct Job {
     int                      hsaType    = 1;
     int                      hsaHalf    = 8;
     int                      hsaYOff    = 1;
-    bool                     hsaReplace = false;
+    bool                     hsaDuplicate = false; // 重复添加 HSA：false=替换目标区块原有 HSA；true=保留原有并原地追加（允许重复叠加）
     std::vector<HsaPoint>    points;
     int                      groupCount = 0;
     std::vector<HsaChunkHit> scanHits;
@@ -1540,8 +1540,20 @@ bool stepHsa(Job& job) {
             boxes  = memBoxes;
             source = "区块内存";
         }
+        int dupCount = 0;
+        for (size_t i = 0; i < boxes.size(); ++i) {
+            for (size_t j = 0; j < i; ++j) {
+                auto const& a = boxes[i];
+                auto const& b = boxes[j];
+                if (a.x1 == b.x1 && a.y1 == b.y1 && a.z1 == b.z1 && a.x2 == b.x2 && a.y2 == b.y2 && a.z2 == b.z2
+                    && a.type == b.type) {
+                    ++dupCount;
+                    break;
+                }
+            }
+        }
         diag::log(
-            "HSA read (%d,%d) dim=%d: dbKeyFound=%d rawLen=%zu dbOk=%d dbAreas=%zu memAreas=%zu loaded=%d",
+            "HSA read (%d,%d) dim=%d: dbKeyFound=%d rawLen=%zu dbOk=%d dbAreas=%zu memAreas=%zu loaded=%d dup=%d",
             job.cx,
             job.cz,
             job.dim,
@@ -1550,7 +1562,8 @@ bool stepHsa(Job& job) {
             dbOk ? 1 : 0,
             dbBoxes.size(),
             memBoxes.size(),
-            chunk ? 1 : 0
+            chunk ? 1 : 0,
+            dupCount
         );
         dbgListChunkKeys(job.cx, job.cz, job.dim);
 
@@ -1582,6 +1595,7 @@ bool stepHsa(Job& job) {
         }
         job.result = "已读取区块 (" + std::to_string(job.cx) + ", " + std::to_string(job.cz) + ") 的 HSA，共 "
                    + std::to_string(boxes.size()) + " 个区域（来源：" + source + "）"
+                   + (dupCount > 0 ? "；其中 " + std::to_string(dupCount) + " 个为重复叠加（同一位置重复添加）" : "")
                    + ((dbOk && !dbBoxes.empty())
                           ? "；已实测：游戏仍会读取 LevelDB 的 57 号键用于结构刷怪（区块内存 mSpawningAreas 为空属正常，无需写内存）"
                           : "")
@@ -1765,18 +1779,15 @@ bool stepHsaBatchAdd(Job& job, Clock::time_point deadline) {
         job.sx       = cx2 - cx1 + 1;
         job.sz       = cz2 - cz1 + 1;
         job.total    = static_cast<size_t>(job.sx) * job.sz;
-        job.cursor   = 0;
-        job.placed   = 0;
-        job.skipped  = 0;
-        job.phase    = 1;
+        job.cursor      = 0;
+        job.placed      = 0;
+        job.skipped     = 0;
+        job.beSet       = 0;
+        job.hsaOldCount = 0;
+        job.phase       = 1;
     }
     int const yMin = std::max<int>(region->mMinHeight, -64);
     int const yMax = std::min<int>(region->mMaxHeight, 319);
-
-    auto sameBox = [](HsaBox const& a, HsaBox const& b) {
-        return a.x1 == b.x1 && a.y1 == b.y1 && a.z1 == b.z1 && a.x2 == b.x2 && a.y2 == b.y2 && a.z2 == b.z2
-            && a.type == b.type;
-    };
 
     while (job.cursor < job.total) {
         size_t idx = job.cursor++;
@@ -1804,7 +1815,9 @@ bool stepHsaBatchAdd(Job& job, Clock::time_point deadline) {
         box.y2   = spawnY + half - 1;
         box.type = job.hsaType;
 
-        // 保留该区块已有的 HSA（来自 LevelDB 57 号键），追加新盒子（相同则视为已存在）
+        // 读该区块已有 HSA（来自 LevelDB 57 号键）。
+        // 不勾选「重复添加 HSA」(duplicate=false)：先替换（清空）原有 HSA 再添加本次盒子；
+        // 勾选 (duplicate=true)：保留原有 HSA，直接原地追加（允许完全相同/重复的盒子叠加）。
         std::vector<HsaBox> existing;
         {
             std::vector<HsaBox> db;
@@ -1812,44 +1825,53 @@ bool stepHsaBatchAdd(Job& job, Clock::time_point deadline) {
             size_t              rl = 0;
             if (hsaReadDb(cx, cz, job.dim, db, kf, rl)) existing = db;
         }
-        if (job.hsaReplace) existing.clear();
-        bool dup = false;
-        for (auto const& b : existing) {
-            if (sameBox(b, box)) {
-                dup = true;
-                break;
-            }
-        }
-        if (!dup) existing.push_back(box);
+        job.hsaOldCount += static_cast<int>(existing.size());
+        if (!job.hsaDuplicate) existing.clear();
+        existing.push_back(box);
 
         // 只写 LevelDB 57 号键（与 BedrockMap 相同；实测游戏会读取该键生效，不需要写 mSpawningAreas 内存）
         hsaWriteDb(cx, cz, job.dim, existing);
-        if (dup) ++job.beSet;
-        else ++job.placed;
+        ++job.placed;
 
         if ((job.cursor & 7) == 0 && Clock::now() >= deadline) return false;
     }
+    // 刷新读取列表：若读取列表正显示某区块，重新从 DB 读取其 HSA，避免批量后列表仍是旧数据
+    {
+        std::lock_guard<std::mutex> lock(g.mtx);
+        if (g.hsa.valid && g.hsa.dim == job.dim) {
+            std::vector<HsaBox> refreshed;
+            bool                kf = false;
+            size_t              rl = 0;
+            if (hsaReadDb(g.hsa.cx, g.hsa.cz, job.dim, refreshed, kf, rl)) {
+                g.hsa.boxes      = std::move(refreshed);
+                g.hsa.generation = ++g.serial;
+            }
+        }
+    }
     diag::log(
-        "HSA batch add: chunks=%zu added=%d exists=%d skippedUnloaded=%d type=%d half=%d replace=%d",
+        "HSA batch add: chunks=%zu added=%d replacedOld=%d skippedUnloaded=%d type=%d half=%d duplicate=%d",
         job.total,
         job.placed,
-        job.beSet,
+        job.hsaOldCount,
         job.skipped,
         job.hsaType,
         std::clamp(job.hsaHalf, 1, 64),
-        job.hsaReplace ? 1 : 0
+        job.hsaDuplicate ? 1 : 0
     );
     job.result = "已为 " + std::to_string(job.placed) + " 个区块添加整区块 HSA（类型 " + std::to_string(job.hsaType)
                + "；刷新点 = 各区块中心列地表上方一格（下界以玩家当前高度为准，取玩家所在层向下最高方块），盒子 Y = 刷新点±" + std::to_string(std::clamp(job.hsaHalf, 1, 64))
-               + "）" + (job.hsaReplace ? "；已替换原有 HSA" : "") + "；已存在 " + std::to_string(job.beSet)
-               + " 个，跳过未加载 " + std::to_string(job.skipped)
+               + "）"
+               + (job.hsaDuplicate
+                      ? "；保留原有 HSA 并原地追加（允许重复叠加；原共 " + std::to_string(job.hsaOldCount) + " 个）"
+                      : "；已替换原有 HSA（原共 " + std::to_string(job.hsaOldCount) + " 个）")
+               + "；跳过未加载 " + std::to_string(job.skipped)
                + " 个区块；已写入 LevelDB 57 号键；退出重进后生效（或重新加载区块）"
                + (job.skipped > 0 ? "（未加载区块请走近后再批量添加）" : "")
                + (job.dim == 1 && job.hsaType != 1
                       ? "；注意：下界只有类型 1（下界要塞）会生成对应刷怪点，当前类型 " + std::to_string(job.hsaType)
                             + " 通常不会在下界生效"
                       : "");
-    if (job.placed > 0 || job.beSet > 0) {
+    if (job.placed > 0) {
         setReloadHint("HSA 已修改（批量）：退出重进后生效（或重新加载区块）");
     }
     return true;
@@ -1880,7 +1902,9 @@ bool stepHsaAddAt(Job& job) {
     box.y2   = spawnY + half - 1;
     box.type = job.hsaType;
 
-    // 读该区块已有 HSA（LevelDB），追加（完全相同则视为已存在）
+    // 读该区块已有 HSA（LevelDB）。
+    // 不勾选「重复添加 HSA」(duplicate=false)：先替换（清空）原有 HSA 再添加本次盒子；
+    // 勾选 (duplicate=true)：保留原有 HSA，直接原地追加（允许完全相同/重复的盒子叠加）。
     std::vector<HsaBox> existing;
     {
         std::vector<HsaBox> db;
@@ -1888,15 +1912,10 @@ bool stepHsaAddAt(Job& job) {
         size_t              rl = 0;
         if (hsaReadDb(cx, cz, job.dim, db, kf, rl)) existing = db;
     }
-    bool dup = false;
-    for (auto const& b : existing) {
-        if (b.x1 == box.x1 && b.y1 == box.y1 && b.z1 == box.z1 && b.x2 == box.x2 && b.y2 == box.y2 && b.z2 == box.z2
-            && b.type == box.type) {
-            dup = true;
-            break;
-        }
-    }
-    if (!dup) existing.push_back(box);
+    int const oldCount = static_cast<int>(existing.size());
+    job.hsaOldCount    = oldCount;
+    if (!job.hsaDuplicate) existing.clear();
+    existing.push_back(box);
 
     bool dbOk = hsaWriteDb(cx, cz, job.dim, existing);
     if (!dbOk) return failJob(job, "写入 LevelDB 57 号键失败（DBStorage 不可用）");
@@ -1913,7 +1932,7 @@ bool stepHsaAddAt(Job& job) {
         g.hsa         = st;
     }
     diag::log(
-        "HSA addAt block=(%d,%d,%d) spawn=(%d,%d,%d) chunk=(%d,%d) dim=%d: half=%d yOff=%d box=(%d,%d,%d)-(%d,%d,%d) type=%d boxes=%zu dup=%d",
+        "HSA addAt block=(%d,%d,%d) spawn=(%d,%d,%d) chunk=(%d,%d) dim=%d: half=%d yOff=%d box=(%d,%d,%d)-(%d,%d,%d) type=%d boxes=%zu old=%d duplicate=%d",
         job.x1,
         job.y1,
         job.z1,
@@ -1933,23 +1952,26 @@ bool stepHsaAddAt(Job& job) {
         box.z2,
         box.type,
         existing.size(),
-        dup ? 1 : 0
+        oldCount,
+        job.hsaDuplicate ? 1 : 0
     );
     job.result = "已在选中方块 (" + std::to_string(job.x1) + ", " + std::to_string(job.y1) + ", " + std::to_string(job.z1)
-               + ") 处新增 HSA" + (dup ? "（该盒子已存在）" : "") + "：刷新点 = (" + std::to_string(spawnX) + ", "
-               + std::to_string(spawnY) + ", " + std::to_string(spawnZ) + ")（方块顶面西北角，Y 偏移 " + std::to_string(yOff)
-               + "）；盒子 " + std::to_string(half * 2) + "×" + std::to_string(half * 2) + "×" + std::to_string(half * 2)
-               + "（X " + std::to_string(box.x1) + ".." + std::to_string(box.x2) + "，Y " + std::to_string(box.y1) + ".."
-               + std::to_string(box.y2) + "，Z " + std::to_string(box.z1) + ".." + std::to_string(box.z2) + "，类型 "
-               + std::to_string(box.type) + "）；区块 (" + std::to_string(cx) + ", " + std::to_string(cz) + ") 现有 "
-               + std::to_string(existing.size()) + " 个盒子；已写入 LevelDB 57 号键；退出重进后生效（或重新加载区块）"
+               + ") 处新增 HSA"
+               + (job.hsaDuplicate
+                      ? "（保留原有 " + std::to_string(oldCount) + " 个并原地追加，允许重复叠加）"
+                      : "（已替换该区块原有 " + std::to_string(oldCount) + " 个 HSA）")
+               + "：刷新点 = (" + std::to_string(spawnX) + ", " + std::to_string(spawnY) + ", " + std::to_string(spawnZ)
+               + ")（方块顶面西北角，Y 偏移 " + std::to_string(yOff) + "）；盒子 " + std::to_string(half * 2) + "×"
+               + std::to_string(half * 2) + "×" + std::to_string(half * 2) + "（X " + std::to_string(box.x1) + ".."
+               + std::to_string(box.x2) + "，Y " + std::to_string(box.y1) + ".." + std::to_string(box.y2) + "，Z "
+               + std::to_string(box.z1) + ".." + std::to_string(box.z2) + "，类型 " + std::to_string(box.type) + "）；区块 ("
+               + std::to_string(cx) + ", " + std::to_string(cz) + ") 现有 " + std::to_string(existing.size())
+               + " 个盒子；已写入 LevelDB 57 号键；退出重进后生效（或重新加载区块）"
                + (job.dim == 1 && job.hsaType != 1
                       ? "；注意：下界只有类型 1（下界要塞）会生成对应刷怪点，当前类型 " + std::to_string(job.hsaType)
                             + " 通常不会在下界生效"
                       : "");
-    if (!dup) {
-        setReloadHint("HSA 已修改（新增 1 个刷新点）：退出重进后生效（或重新加载区块）");
-    }
+    setReloadHint("HSA 已修改（新增 1 个刷新点）：退出重进后生效（或重新加载区块）");
     return true;
 }
 
@@ -1971,22 +1993,18 @@ bool stepHsaAddAtMany(Job& job, Clock::time_point deadline) {
             if (a.x != b.x) return a.x < b.x;
             return a.z < b.z;
         });
-        job.phase      = 1;
-        job.cursor     = 0;
-        job.placed     = 0;
-        job.beSet      = 0;
-        job.groupCount = 0;
+        job.phase       = 1;
+        job.cursor      = 0;
+        job.placed      = 0;
+        job.beSet       = 0;
+        job.hsaOldCount = 0;
+        job.groupCount  = 0;
         job.hsaBoxes.clear();
         job.cx = 0;
         job.cz = 0;
         job.originX = 0x7fffffff; // 哨兵：当前无分组
         job.originZ = 0;
     }
-
-    auto sameBox = [](HsaBox const& a, HsaBox const& b) {
-        return a.x1 == b.x1 && a.y1 == b.y1 && a.z1 == b.z1 && a.x2 == b.x2 && a.y2 == b.y2 && a.z2 == b.z2
-            && a.type == b.type;
-    };
 
     while (job.cursor < job.points.size()) {
         HsaPoint const p  = job.points[job.cursor];
@@ -2005,6 +2023,9 @@ bool stepHsaAddAtMany(Job& job, Clock::time_point deadline) {
                 size_t rl = 0;
                 hsaReadDb(cx, cz, job.dim, job.hsaBoxes, kf, rl);
             }
+            job.hsaOldCount += static_cast<int>(job.hsaBoxes.size());
+            // 不勾选「重复添加 HSA」：替换（清空）该区块原有 HSA；勾选：保留原有并原地追加（允许重复叠加）
+            if (!job.hsaDuplicate) job.hsaBoxes.clear();
             ++job.groupCount;
         }
         int const spawnY = std::clamp(p.y + yOff, yMin + half, yMax - half + 1);
@@ -2016,18 +2037,9 @@ bool stepHsaAddAtMany(Job& job, Clock::time_point deadline) {
         box.y1   = spawnY - half;
         box.y2   = spawnY + half - 1;
         box.type = job.hsaType;
-        bool dup = false;
-        for (auto const& b : job.hsaBoxes) {
-            if (sameBox(b, box)) {
-                dup = true;
-                break;
-            }
-        }
-        if (dup) ++job.beSet;
-        else {
-            job.hsaBoxes.push_back(box);
-            ++job.placed;
-        }
+        // 勾选「重复添加 HSA」时直接追加（允许重复叠加）；不勾选时该区块已在切换区块时清空（替换）
+        job.hsaBoxes.push_back(box);
+        ++job.placed;
         ++job.cursor;
         if ((job.cursor & 7) == 0 && Clock::now() >= deadline) return false;
     }
@@ -2035,20 +2047,37 @@ bool stepHsaAddAtMany(Job& job, Clock::time_point deadline) {
     if (job.originX != 0x7fffffff) {
         hsaWriteDb(job.originX, job.originZ, job.dim, job.hsaBoxes);
     }
+    // 刷新读取列表：若读取列表正显示某区块，重新从 DB 读取其 HSA，避免批量后列表仍是旧数据
+    {
+        std::lock_guard<std::mutex> lock(g.mtx);
+        if (g.hsa.valid && g.hsa.dim == job.dim) {
+            std::vector<HsaBox> refreshed;
+            bool                kf = false;
+            size_t              rl = 0;
+            if (hsaReadDb(g.hsa.cx, g.hsa.cz, job.dim, refreshed, kf, rl)) {
+                g.hsa.boxes      = std::move(refreshed);
+                g.hsa.generation = ++g.serial;
+            }
+        }
+    }
     diag::log(
-        "HSA addAtMany: points=%zu chunks=%d added=%d exists=%d type=%d half=%d yOff=%d",
+        "HSA addAtMany: points=%zu chunks=%d added=%d replacedOld=%d type=%d half=%d yOff=%d duplicate=%d",
         job.points.size(),
         job.groupCount,
         job.placed,
-        job.beSet,
+        job.hsaOldCount,
         job.hsaType,
         half,
-        yOff
+        yOff,
+        job.hsaDuplicate ? 1 : 0
     );
     job.result = "已为多选的 " + std::to_string(job.points.size()) + " 个方块位置添加 HSA 刷怪点（类型 "
                + std::to_string(job.hsaType) + "；刷新点 = 各方块上方 " + std::to_string(yOff) + " 格，盒子边长 "
                + std::to_string(half * 2) + " 以刷新点为中心）；涉及 " + std::to_string(job.groupCount) + " 个区块，新增 "
-               + std::to_string(job.placed) + " 个盒子" + (job.beSet > 0 ? "，已存在 " + std::to_string(job.beSet) + " 个" : "")
+               + std::to_string(job.placed) + " 个盒子"
+               + (job.hsaDuplicate
+                      ? "（保留原有 HSA 并原地追加，允许重复叠加；原共 " + std::to_string(job.hsaOldCount) + " 个）"
+                      : "（已替换各区块原有 HSA，原共 " + std::to_string(job.hsaOldCount) + " 个）")
                + "；已写入 LevelDB 57 号键；退出重进后生效（或重新加载区块）"
                + (job.dim == 1 && job.hsaType != 1
                       ? "；注意：下界只有类型 1（下界要塞）会生成对应刷怪点，当前类型 " + std::to_string(job.hsaType)
@@ -3340,43 +3369,45 @@ void requestHsaScan(int cx, int cz, int dim, int radius) {
     enqueue(std::move(j));
 }
 
-void requestHsaBatchAdd(int x1, int z1, int x2, int z2, int dim, int type, bool replaceExisting) {
+void requestHsaBatchAdd(int x1, int z1, int x2, int z2, int dim, int type, bool duplicate) {
     Job j;
-    j.kind       = JobKind::HsaBatchAdd;
-    j.label      = "批量添加整区块 HSA";
-    j.x1         = x1;
-    j.z1         = z1;
-    j.x2         = x2;
-    j.z2         = z2;
-    j.dim        = dim;
-    j.hsaType    = type;
-    j.hsaReplace = replaceExisting;
+    j.kind         = JobKind::HsaBatchAdd;
+    j.label        = "批量添加整区块 HSA";
+    j.x1           = x1;
+    j.z1           = z1;
+    j.x2           = x2;
+    j.z2           = z2;
+    j.dim          = dim;
+    j.hsaType      = type;
+    j.hsaDuplicate = duplicate;
     enqueue(std::move(j));
 }
 
-void requestHsaAddAt(int x, int y, int z, int halfSize, int yOff, int dim, int type) {
+void requestHsaAddAt(int x, int y, int z, int halfSize, int yOff, int dim, int type, bool duplicate) {
     Job j;
-    j.kind    = JobKind::HsaAddAt;
-    j.label   = "在选中方块位置新增 HSA";
-    j.x1      = x;
-    j.y1      = y;
-    j.z1      = z;
-    j.dim     = dim;
-    j.hsaType = type;
-    j.hsaHalf = halfSize;
-    j.hsaYOff = yOff;
+    j.kind         = JobKind::HsaAddAt;
+    j.label        = "在选中方块位置新增 HSA";
+    j.x1           = x;
+    j.y1           = y;
+    j.z1           = z;
+    j.dim          = dim;
+    j.hsaType      = type;
+    j.hsaHalf      = halfSize;
+    j.hsaYOff      = yOff;
+    j.hsaDuplicate = duplicate;
     enqueue(std::move(j));
 }
 
-void requestHsaAddAtMany(std::vector<HsaPoint> const& points, int halfSize, int yOff, int dim, int type) {
+void requestHsaAddAtMany(std::vector<HsaPoint> const& points, int halfSize, int yOff, int dim, int type, bool duplicate) {
     Job j;
-    j.kind    = JobKind::HsaAddAtMany;
-    j.label   = "批量添加 HSA 点位";
-    j.points  = points;
-    j.dim     = dim;
-    j.hsaType = type;
-    j.hsaHalf = halfSize;
-    j.hsaYOff = yOff;
+    j.kind         = JobKind::HsaAddAtMany;
+    j.label        = "批量添加 HSA 点位";
+    j.points       = points;
+    j.dim          = dim;
+    j.hsaType      = type;
+    j.hsaHalf      = halfSize;
+    j.hsaYOff      = yOff;
+    j.hsaDuplicate = duplicate;
     enqueue(std::move(j));
 }
 
