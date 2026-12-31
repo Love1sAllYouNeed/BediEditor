@@ -19,6 +19,7 @@ namespace bedieditor {
 // + 左键拖动平移、右键选取（点选/双击选整区块/PS 风格矩形选框：新建/加选/减选，可叠成任意直角多边形区域）
 // + Ctrl+右键单击切换多点选 / Ctrl+右键拖动连续多选方块（橙色点，不加选框）；Ctrl+Shift/Alt+右键拖动（未按在选区上）仍可加/减选框
 // + Ctrl+Shift 或 Ctrl+Alt + 右键按住选区拖动 = 整体平移选区（不改变形状；悬停/拖动时选区边框加粗发光并有动画）
+// + 选区交互自绘鼠标光标：普通十字 / 十字+加号 / 十字+减号 / 指针+虚线小选框（悬停地图画布或地图拖拽捕获期间替换软件光标）
 // + 滚轮缩放 + 悬停信息；设置项「地图左右键互换」开启时平移与选取按键互换（仅地图内）
 class MapView {
 public:
@@ -75,6 +76,8 @@ public:
     //   未按在选区上时 Ctrl+Shift = 加选框、Ctrl+Alt = 减选框（保持原行为）。
     //   另一键（默认左键）拖动 = 平移地图（互换后为右键）。
     //   选区由若干矩形加/减操作按顺序合成：可形成任意直角多边形/带洞区域，绘制时高亮真实区域并沿轮廓画流动虚线。
+    //   鼠标在地图画布上时按当前交互自绘光标（ImDrawList 矢量）：普通十字 = 新建/框选；十字+加号 = 加选；
+    //   十字+减号 = 减选；指针+右下角虚线小选框 = Ctrl+Shift/Alt 悬停在选区上或正在移动选区。
     enum class SelMode { Replace, Add, Subtract };
     SelMode selMode() const { return mSelMode; }
     void    setSelMode(SelMode m) { mSelMode = m; }
@@ -126,6 +129,18 @@ private:
     };
 
     enum class DragMode { None, Replace, Add, Subtract };
+
+    // 选区交互自绘光标（ImDrawList 矢量绘制；仅在悬停地图画布时替换 ImGui 软件光标）
+    enum class CursorKind { Select, Add, Subtract, Move };
+    struct CursorState {
+        CursorKind kind   = CursorKind::Select;
+        bool       active = false; // 正在拖动选区 / 移动：光标略微放大并带主题色光晕
+        bool       show   = false; // 是否隐藏软件光标并绘制自绘光标
+    };
+    // 由当前选区交互状态与修饰键推导光标（判定逻辑与 drawCanvas 中的鼠标处理保持一致）
+    CursorState resolveCursorState(ImVec2 mouse, ImVec2 center, int mwx, int mwz) const;
+    // 在鼠标热点处绘制自绘光标（前景层，覆盖窗口与地图内容）
+    void        drawSelectionCursor(CursorState const& state, ImVec2 mouse) const;
 
     uint64_t chunkKey(int cx, int cz, int dim) const;
     // 扫描一个区块并写入缓存；返回 false 表示贴图尚未加载完（本帧预算用完，需稍后重扫）

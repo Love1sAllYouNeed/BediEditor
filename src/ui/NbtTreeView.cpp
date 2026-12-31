@@ -7,6 +7,7 @@
 #include <ll/api/mod/NativeMod.h>
 
 #include <imgui.h>
+#include <imgui_internal.h> // ImGuiInputTextState（激活中数值框的文本重载）/ 滚轮键归属（SetKeyOwner）
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -1581,6 +1582,11 @@ void NbtTreeView::drawRowSelection(std::string const& path) {
 // ---------------------------------------------------------------------------
 
 void NbtTreeView::draw() {
+    // 上一帧滚轮是否落在数值框：本帧树（平滑滚动 / 原生滚动）必须让位；本帧绘制数值框时会重新置位。
+    // 注意要先保存上一帧值再清零，供后面的平滑滚动块与 EndChild 后的滚轮键释放使用。
+    bool const wheelOverNumericPrev = mWheelOverNumeric;
+    mWheelOverNumeric               = false;
+
     // 切换/清空 NBT 时关闭残留的上下文菜单与模态窗（它们都在调用方窗口的同一 ID 层级打开）
     if (mCloseModals) {
         mCloseModals     = false;
@@ -1608,6 +1614,10 @@ void NbtTreeView::draw() {
     }
 
     if (!mLoaded) {
+        if (wheelOverNumericPrev) {
+            // 数值框已不再绘制：释放上一帧认领的滚轮键，避免 ImGui 连续滚轮时保留旧 owner
+            ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, ImGuiKeyOwner_NoOwner);
+        }
         ImGui::TextUnformatted("NBT 未加载");
         return;
     }
@@ -1618,6 +1628,7 @@ void NbtTreeView::draw() {
     char const* const kKeyHint  =
         "快捷键：Ctrl+Z 撤销 · Ctrl+Y / Ctrl+Shift+Z 重做 · Ctrl+C 复制 · Ctrl+X 剪切 · Ctrl+V 粘贴 · Delete 删除"
         "（先右键点选 / 按住右键拖动刷选节点；Ctrl+V 粘贴到当前右键目标：Compound 子项按同名覆盖，List 末尾追加元素）。"
+        "数值框：悬停或编辑时滚轮加减（Shift 加速）；长按 - / + 连续加减，越按越快。"
         "标签旁的中文注解参考 Minecraft Wiki《基岩版存档格式》（实体 / 方块实体 / 物品格式）；悬停注解可看详细说明，可用工具栏「中文注解」开关。";
     if (hints::inlineDesc()) {
         ImGui::TextColored(UiTheme::getInstance().warnText(), "%s", kReadHint);
@@ -1695,10 +1706,15 @@ void NbtTreeView::draw() {
     bool  applyNextScroll = false;
     {
         ImGuiIO& io = ImGui::GetIO();
+        // 滚轮归数值框（上一帧悬停 / 编辑中的数值框）：本帧树不能跟着滚，
+        // 若上一帧还有残余平滑缓动，也一并中止，保持当前滚动位置。
+        bool const wheelOnNumeric = wheelOverNumericPrev && io.MouseWheel != 0.0f;
         bool const wheelNow = smoothScroll && mTreeHovered && io.MouseWheel != 0.0f && !io.WantTextInput
-                           && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup);
+                           && !wheelOnNumeric && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup);
         if (smoothScroll) {
-            if (wheelNow) {
+            if (wheelOnNumeric) {
+                mScrollActive = false; // 数值框接管滚轮：树停在当前位置
+            } else if (wheelNow) {
                 if (!mScrollActive) {
                     mScrollActive = true;
                     mScrollShown  = mLastScroll;
@@ -1766,6 +1782,13 @@ void NbtTreeView::draw() {
     }
     mLastScrollMax = std::max(0.0f, ImGui::GetScrollMaxY());
     ImGui::EndChild();
+
+    // 上一帧数值框认领了滚轮、本帧不再认领：主动释放滚轮键归属。
+    // ImGui 1.91 的滚轮键只有“事件帧”才算按下；连续滚轮时若无人重新认领，旧 owner 会一直保留，
+    // 导致关闭平滑滚动后树无法原生滚动。放在 EndChild 之后、弹窗绘制之前，避免清掉弹窗内控件的认领。
+    if (wheelOverNumericPrev && !mWheelOverNumeric) {
+        ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, ImGuiKeyOwner_NoOwner);
+    }
 
     // ---- 上下文菜单 ----
     if (mCtxPopupPending) {
@@ -2074,6 +2097,50 @@ std::string fmtNum(double v, int prec) {
     return std::string(b);
 }
 
+// ---- 步进按钮长按连发 / 数值边界辅助 ----
+
+// 长按 -/+ 的连发状态：整棵 NBT 树共用一份（同一时刻只可能有一个按钮被按住）。
+// 按下当帧立即走一步并入撤销栈；之后按“按住时长”加速连发（间隔 0.11s→0.025s，单步 1→2→3→5→10 倍基础步长），
+// 连发不再入撤销栈；松开 / 失焦立即停止。
+struct StepperHoldState {
+    ImGuiID id     = 0;    // 当前按住的按钮 ID
+    float   held   = 0.0f; // 已按住时长（秒）
+    float   next   = 0.0f; // 下一次连发的触发时刻（秒）
+    bool    active = false;
+};
+
+constexpr float kStepperHoldDelay       = 0.35f;  // 首次连发前等待（秒）
+constexpr float kStepperHoldIntervalMax = 0.11f;  // 初始连发间隔（秒）
+constexpr float kStepperHoldIntervalMin = 0.025f; // 最快连发间隔（秒）
+
+// 连发单步倍率：按住越久单步越大（1 → 2 → 3 → 5 → 10 倍基础步长；浮点基础步长 0.1）
+int stepperHoldSteps(float held) {
+    if (held >= 2.8f) return 10;
+    if (held >= 2.2f) return 5;
+    if (held >= 1.6f) return 3;
+    if (held >= 1.0f) return 2;
+    return 1;
+}
+
+// 连发间隔：随按住时间从 0.11s 线性缩短到 0.025s
+float stepperHoldInterval(float held) {
+    return std::clamp(
+        kStepperHoldIntervalMax - (held - kStepperHoldDelay) * 0.035f,
+        kStepperHoldIntervalMin,
+        kStepperHoldIntervalMax
+    );
+}
+
+// Int64 饱和加减：避免在类型边界处有符号溢出（长按 / 滚轮到达边界时钳制）
+int64 addInt64Saturated(int64 v, long long delta) {
+    if (delta > 0) {
+        if (v > INT64_MAX - delta) return INT64_MAX;
+    } else if (delta < 0) {
+        if (v < INT64_MIN - delta) return INT64_MIN;
+    }
+    return static_cast<int64>(v + delta);
+}
+
 } // namespace
 
 void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std::string const& path) {
@@ -2092,21 +2159,139 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
     float const numMaxW  = std::max(0.0f, availW - stepW - 6.0f);
     float const plainMaxW = std::max(0.0f, availW - 6.0f);
 
-    // 自绘步进按钮：点击时先入撤销栈再改值（dir = -1 / +1）
+    // 长按 -/+ 的连发状态：整棵 NBT 树共用一份（同一时刻只可能有一个按钮被按住）
+    static StepperHoldState sStepperHold;
+
+    // 自绘步进按钮：按下当帧立即走一步并入撤销栈，之后长按连发（越按越快，连发不再入撤销栈）。
+    // 注意：ImGui::Button 只在“松开”时返回 true，因此这里不用返回值驱动加减，而是按
+    // IsItemActivated() / IsItemActive() 处理；同时兼顾“按下并在同一帧内松开”的快速点击
+    // （此时 IsItemActivated() 已为 false，只能靠 Button 返回值补做一次单击）。
     auto drawStepper = [&](auto&& apply) {
         ImGui::SameLine(0.0f, 4.0f);
         ImGui::PushID("##nbtStep");
-        bool const dec = ImGui::Button("-", ImVec2(frameH, 0.0f));
+        bool const    decPressed   = ImGui::Button("-", ImVec2(frameH, 0.0f));
+        bool const    decHovered   = ImGui::IsItemHovered();
+        ImGuiID const decId        = ImGui::GetItemID();
+        bool const    decActivated = ImGui::IsItemActivated();
+        bool const    decActive    = ImGui::IsItemActive();
         ImGui::SameLine(0.0f, 2.0f);
-        bool const inc = ImGui::Button("+", ImVec2(frameH, 0.0f));
+        bool const    incPressed   = ImGui::Button("+", ImVec2(frameH, 0.0f));
+        bool const    incHovered   = ImGui::IsItemHovered();
+        ImGuiID const incId        = ImGui::GetItemID();
+        bool const    incActivated = ImGui::IsItemActivated();
+        bool const    incActive    = ImGui::IsItemActive();
         ImGui::PopID();
-        if (dec || inc) {
-            pushUndo("行内编辑");
-            mPendingEditSnapshot = false;
-            apply(dec ? -1 : 1);
-            markDirty();
+
+        // 单个按钮：按下首步 / 按住连发 / 松开停止。长按连发不产生新的撤销快照。
+        auto runButton = [&](int dir, ImGuiID id, bool pressed, bool activated, bool activeNow) {
+            if (activated) {
+                // 首次按下：立即走一步并入撤销栈（一次按住只入一次），启动连发计时
+                sStepperHold.id     = id;
+                sStepperHold.active = true;
+                sStepperHold.held   = 0.0f;
+                sStepperHold.next   = kStepperHoldDelay;
+                pushUndo("行内编辑");
+                mPendingEditSnapshot = false;
+                apply(dir, 1);
+                markDirty();
+                return;
+            }
+            if (sStepperHold.active && sStepperHold.id == id) {
+                if (activeNow) {
+                    sStepperHold.held += ImGui::GetIO().DeltaTime;
+                    if (sStepperHold.held >= sStepperHold.next) {
+                        int const steps = stepperHoldSteps(sStepperHold.held);
+                        sStepperHold.next = sStepperHold.held + stepperHoldInterval(sStepperHold.held);
+                        apply(dir, steps);
+                        markDirty();
+                    }
+                } else {
+                    // 松开 / 失焦 / 行被删：立即停止；正常松开时 Button 也会返回 true，这里不再补一步
+                    sStepperHold.active = false;
+                }
+                return;
+            }
+            if (pressed) {
+                // 同一帧内按下并松开（快速点击）：Button 只在松开时返回 true，此时 IsItemActivated() 已为 false，
+                // 补做一次单击，避免丢失点击。
+                if (sStepperHold.active) sStepperHold.active = false; // 清理不属于本按钮的陈旧状态
+                pushUndo("行内编辑");
+                mPendingEditSnapshot = false;
+                apply(dir, 1);
+                markDirty();
+                return;
+            }
+            if (activeNow) {
+                // 兜底：按钮仍处于按住状态但连发状态丢失（如行暂时滚出视野 / 消失后重现），
+                // 重新挂起计时；不重复入撤销栈。
+                sStepperHold.id     = id;
+                sStepperHold.active = true;
+                sStepperHold.held   = 0.0f;
+                sStepperHold.next   = kStepperHoldDelay;
+            }
+        };
+        // 先处理“-”再处理“+”：新按下的按钮会重置旧的连发状态（同一时刻只有一个按钮处于激活态）
+        runButton(-1, decId, decPressed, decActivated, decActive);
+        runButton(+1, incId, incPressed, incActivated, incActive);
+
+        if ((decHovered || incHovered) && !sStepperHold.active) {
+            hints::tooltip("长按连续加减，越按越快；滚轮也可调值（Shift 加速）");
         }
     };
+
+    // ---- 数值框滚轮 ----
+    // 滚轮方向与归属：悬停数值框，或正在编辑（鼠标位于树内）时生效；弹窗打开 / 其它文本输入框正在编辑时不抢滚轮。
+    // 认领滚轮键（SetItemKeyOwner）让 ImGui 下一帧对子窗口的原生滚动跳过；平滑滚动则用 mWheelOverNumeric 让位。
+    struct WheelHit {
+        ImGuiID id      = 0;
+        bool    active  = false;
+        bool    hovered = false;
+        int     dir     = 0; // +1 上滚 / -1 下滚 / 0 本帧无滚轮
+    };
+    auto hitWheel = [&]() -> WheelHit {
+        WheelHit       h;
+        ImGuiIO const& io = ImGui::GetIO();
+        h.id      = ImGui::GetItemID();
+        h.active  = ImGui::IsItemActive();
+        h.hovered = ImGui::IsItemHovered();
+        if (!h.hovered && !(h.active && mTreeHovered)) return h;
+        if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup | ImGuiPopupFlags_AnyPopupLevel)) {
+            h.hovered = false;
+            return h;
+        }
+        if (io.WantTextInput && !h.active) {
+            // 其它文本输入框正在编辑：滚轮仍归它（树也不抢）；当前数值框自己激活时允许
+            h.hovered = false;
+            return h;
+        }
+        ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
+        mWheelOverNumeric = true;
+        if (io.MouseWheel != 0.0f) h.dir = (io.MouseWheel > 0.0f) ? 1 : -1;
+        return h;
+    };
+
+    // 提交一次滚轮修改（仅当值确实变化时）：入一次撤销栈（每次滚轮一步）、标记脏。
+    // 若该数值框正在编辑（InputInt / InputFloat / InputText 激活时以 ImGui 内部文本缓冲为准），
+    // 改完绑定值后必须让 ImGui 下一帧从“按新值格式化后的用户缓冲”重载文本，
+    // 否则旧文本会在下一帧覆盖新值，失焦时还会被写回旧值。ReloadUserBufAnd* 同时会让 ImGui
+    // 重算内部撤销栈（InputTextReconcileUndoState），因此编辑框内 Ctrl+Z 仍然安全。
+    // selectAll：数值框（InputScalar 激活时默认全选）滚动后保持全选，继续输入可直接替换；
+    // 十六进制文本框则：有选区保留选区，否则光标移到末尾，避免文本变长后光标停在数字中间。
+    auto commitWheel = [&](WheelHit const& wh, bool changed, bool selectAllOnReload, auto&& assign) {
+        if (!changed) return;
+        pushUndo("行内编辑");
+        mPendingEditSnapshot = false;
+        assign();
+        markDirty();
+        if (!wh.active) return; // 未激活：显示直接来自绑定值 / 用户缓冲，无需同步内部状态
+        if (ImGuiInputTextState* st = ImGui::GetInputTextState(wh.id)) {
+            if (selectAllOnReload) st->ReloadUserBufAndSelectAll();
+            else if (st->HasSelection()) st->ReloadUserBufAndKeepSelection();
+            else st->ReloadUserBufAndMoveToEnd();
+        }
+    };
+
+    bool showNumericTip = false; // 数值框悬停提示（滚轮用法）：在本行绘制结束后统一显示
 
     switch (var.getId()) {
     case Tag::Byte: {
@@ -2127,8 +2312,20 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
                 t.data = static_cast<schar>(static_cast<signed char>(v & 0xFF));
                 markDirty();
             }
-            if (done) eraseBuf(key);
             if (deact) mPendingEditSnapshot = false;
+            // 滚轮：十六进制按无符号位宽回绕（普通 ±1，Shift ±0x10）
+            WheelHit const wh = hitWheel();
+            showNumericTip     = wh.hovered && !wh.active;
+            if (wh.dir != 0) {
+                int const step = ImGui::GetIO().KeyShift ? 0x10 : 1;
+                unsigned  u    = static_cast<unsigned char>(t.data);
+                u              = (u + static_cast<unsigned>(wh.dir * step)) & 0xFFu;
+                commitWheel(wh, true, false, [&] {
+                    t.data = static_cast<schar>(static_cast<signed char>(u));
+                    std::snprintf(buf.data(), buf.size(), "%X", u);
+                });
+            }
+            if (done) eraseBuf(key); // 放在滚轮处理之后：done 时 buf 可能已被移除，不能再写
         } else {
             // Byte 一律按数字编辑（物品 Count 等字段不能用打勾表示）
             int v = static_cast<int>(t.data);
@@ -2142,7 +2339,17 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
                 markDirty();
             }
             if (deact) mPendingEditSnapshot = false;
-            drawStepper([&](int dir) { t.data = static_cast<schar>(std::clamp(static_cast<int>(t.data) + dir, -128, 127)); });
+            WheelHit const wh = hitWheel();
+            showNumericTip     = wh.hovered && !wh.active;
+            if (wh.dir != 0) {
+                int const delta = wh.dir * (ImGui::GetIO().KeyShift ? 10 : 1);
+                int const oldV  = static_cast<int>(t.data);
+                int const newV  = std::clamp(oldV + delta, -128, 127);
+                commitWheel(wh, newV != oldV, true, [&] { t.data = static_cast<schar>(newV); });
+            }
+            drawStepper([&](int dir, int steps) {
+                t.data = static_cast<schar>(std::clamp(static_cast<int>(t.data) + dir * steps, -128, 127));
+            });
         }
         break;
     }
@@ -2164,8 +2371,20 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
                 t.data = static_cast<short>(static_cast<unsigned short>(v & 0xFFFF));
                 markDirty();
             }
-            if (done) eraseBuf(key);
             if (deact) mPendingEditSnapshot = false;
+            // 滚轮：十六进制按无符号位宽回绕（普通 ±1，Shift ±0x10）
+            WheelHit const wh = hitWheel();
+            showNumericTip     = wh.hovered && !wh.active;
+            if (wh.dir != 0) {
+                int const step = ImGui::GetIO().KeyShift ? 0x10 : 1;
+                unsigned  u    = static_cast<unsigned short>(t.data);
+                u              = (u + static_cast<unsigned>(wh.dir * step)) & 0xFFFFu;
+                commitWheel(wh, true, false, [&] {
+                    t.data = static_cast<short>(static_cast<unsigned short>(u));
+                    std::snprintf(buf.data(), buf.size(), "%X", u);
+                });
+            }
+            if (done) eraseBuf(key); // 放在滚轮处理之后：done 时 buf 可能已被移除，不能再写
         } else {
             int v = static_cast<int>(t.data);
             ImGui::SetNextItemWidth(fitInputWidth(std::to_string(v), "-32768", numMaxW));
@@ -2178,7 +2397,17 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
                 markDirty();
             }
             if (deact) mPendingEditSnapshot = false;
-            drawStepper([&](int dir) { t.data = static_cast<short>(std::clamp(static_cast<int>(t.data) + dir, -32768, 32767)); });
+            WheelHit const wh = hitWheel();
+            showNumericTip     = wh.hovered && !wh.active;
+            if (wh.dir != 0) {
+                int const delta = wh.dir * (ImGui::GetIO().KeyShift ? 10 : 1);
+                int const oldV  = static_cast<int>(t.data);
+                int const newV  = std::clamp(oldV + delta, -32768, 32767);
+                commitWheel(wh, newV != oldV, true, [&] { t.data = static_cast<short>(newV); });
+            }
+            drawStepper([&](int dir, int steps) {
+                t.data = static_cast<short>(std::clamp(static_cast<int>(t.data) + dir * steps, -32768, 32767));
+            });
         }
         break;
     }
@@ -2200,8 +2429,20 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
                 t.data = static_cast<int>(static_cast<unsigned>(v & 0xFFFFFFFFu));
                 markDirty();
             }
-            if (done) eraseBuf(key);
             if (deact) mPendingEditSnapshot = false;
+            // 滚轮：十六进制按 32 位无符号回绕（普通 ±1，Shift ±0x10）
+            WheelHit const wh = hitWheel();
+            showNumericTip     = wh.hovered && !wh.active;
+            if (wh.dir != 0) {
+                int const step = ImGui::GetIO().KeyShift ? 0x10 : 1;
+                unsigned  u    = static_cast<unsigned>(t.data);
+                u              = u + static_cast<unsigned>(wh.dir * step); // 32 位无符号回绕
+                commitWheel(wh, true, false, [&] {
+                    t.data = static_cast<int>(u);
+                    std::snprintf(buf.data(), buf.size(), "%X", u);
+                });
+            }
+            if (done) eraseBuf(key); // 放在滚轮处理之后：done 时 buf 可能已被移除，不能再写
         } else {
             ImGui::SetNextItemWidth(fitInputWidth(std::to_string(t.data), "-99999999", numMaxW));
             int          v       = t.data;
@@ -2214,8 +2455,16 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
                 markDirty();
             }
             if (deact) mPendingEditSnapshot = false;
-            drawStepper([&](int dir) {
-                long long nv = static_cast<long long>(t.data) + dir;
+            WheelHit const wh = hitWheel();
+            showNumericTip     = wh.hovered && !wh.active;
+            if (wh.dir != 0) {
+                long long const delta = static_cast<long long>(wh.dir) * (ImGui::GetIO().KeyShift ? 10 : 1);
+                long long const oldV  = static_cast<long long>(t.data);
+                long long const newV  = std::clamp<long long>(oldV + delta, INT_MIN, INT_MAX);
+                commitWheel(wh, newV != oldV, true, [&] { t.data = static_cast<int>(newV); });
+            }
+            drawStepper([&](int dir, int steps) {
+                long long nv = static_cast<long long>(t.data) + static_cast<long long>(dir) * steps;
                 t.data       = static_cast<int>(std::clamp<long long>(nv, INT_MIN, INT_MAX));
             });
         }
@@ -2239,10 +2488,22 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
                 t.data = static_cast<int64>(v);
                 markDirty();
             }
-            if (done) eraseBuf(key);
             if (deact) mPendingEditSnapshot = false;
+            // 滚轮：十六进制按 64 位无符号回绕（普通 ±1，Shift ±0x10）
+            WheelHit const wh = hitWheel();
+            showNumericTip     = wh.hovered && !wh.active;
+            if (wh.dir != 0) {
+                int const          step = ImGui::GetIO().KeyShift ? 0x10 : 1;
+                unsigned long long u    = static_cast<unsigned long long>(t.data);
+                u += static_cast<unsigned long long>(wh.dir * step); // 64 位无符号回绕
+                commitWheel(wh, true, false, [&] {
+                    t.data = static_cast<int64>(u);
+                    std::snprintf(buf.data(), buf.size(), "%llX", u);
+                });
+            }
+            if (done) eraseBuf(key); // 放在滚轮处理之后：done 时 buf 可能已被移除，不能再写
         } else {
-            ImGui::SetNextItemWidth(fitInputWidth(std::to_string(static_cast<long long>(t.data)), "-9999999999", plainMaxW));
+            ImGui::SetNextItemWidth(fitInputWidth(std::to_string(static_cast<long long>(t.data)), "-9999999999", numMaxW));
             int64        v       = t.data;
             bool         changed = ImGui::InputScalar("##v", ImGuiDataType_S64, &v);
             if (ImGui::IsItemActivated()) noteInlineActivated();
@@ -2253,6 +2514,18 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
                 markDirty();
             }
             if (deact) mPendingEditSnapshot = false;
+            WheelHit const wh = hitWheel();
+            showNumericTip     = wh.hovered && !wh.active;
+            if (wh.dir != 0) {
+                long long const delta = static_cast<long long>(wh.dir) * (ImGui::GetIO().KeyShift ? 10 : 1);
+                int64 const     oldV  = t.data;
+                int64 const     newV  = addInt64Saturated(oldV, delta);
+                commitWheel(wh, newV != oldV, true, [&] { t.data = newV; });
+            }
+            // 长整型同样提供 -/+ 步进（按住连发；边界处饱和，避免有符号溢出）
+            drawStepper([&](int dir, int steps) {
+                t.data = addInt64Saturated(t.data, static_cast<long long>(dir) * steps);
+            });
         }
         break;
     }
@@ -2269,7 +2542,16 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
             markDirty();
         }
         if (deact) mPendingEditSnapshot = false;
-        drawStepper([&](int dir) { t.data += static_cast<float>(dir) * 0.1f; });
+        // 浮点：滚轮 ±0.1，Shift ±1；长按 -/+ 基础步长 0.1（连发单步按 1/2/3/5/10 倍放大）
+        WheelHit const wh = hitWheel();
+        showNumericTip     = wh.hovered && !wh.active;
+        if (wh.dir != 0) {
+            int const   steps = wh.dir * (ImGui::GetIO().KeyShift ? 10 : 1);
+            float const oldV  = t.data;
+            float const newV  = oldV + 0.1f * static_cast<float>(steps);
+            commitWheel(wh, newV != oldV, true, [&] { t.data = newV; });
+        }
+        drawStepper([&](int dir, int steps) { t.data += 0.1f * static_cast<float>(dir * steps); });
         break;
     }
     case Tag::Double: {
@@ -2285,7 +2567,16 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
             markDirty();
         }
         if (deact) mPendingEditSnapshot = false;
-        drawStepper([&](int dir) { t.data += static_cast<double>(dir) * 0.1; });
+        // 双精度：与 Float 相同（滚轮 ±0.1，Shift ±1；长按单步按 1/2/3/5/10 倍放大）
+        WheelHit const wh = hitWheel();
+        showNumericTip     = wh.hovered && !wh.active;
+        if (wh.dir != 0) {
+            int const    steps = wh.dir * (ImGui::GetIO().KeyShift ? 10 : 1);
+            double const oldV  = t.data;
+            double const newV  = oldV + 0.1 * static_cast<double>(steps);
+            commitWheel(wh, newV != oldV, true, [&] { t.data = newV; });
+        }
+        drawStepper([&](int dir, int steps) { t.data += 0.1 * static_cast<double>(dir * steps); });
         break;
     }
     case Tag::String: {
@@ -2327,6 +2618,11 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
     default:
         ImGui::TextDisabled("?");
         break;
+    }
+
+    // 数值框悬停提示（长按 -/+ 的提示在按钮悬停时单独显示）
+    if (showNumericTip) {
+        hints::tooltip("滚轮可调值（Shift 加速）");
     }
 }
 } // namespace bedieditor

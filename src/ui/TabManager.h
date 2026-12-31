@@ -118,6 +118,7 @@ private:
     std::array<Detached, kMaxPages> mDet{};
     bool mDirty = false;
 
+    // 页签左缘（屏幕坐标）：主窗口整体平移时按行原点位移同步；滑动动画只负责相对布局（拖动主窗口时直接到位）
     float mTabX[kMaxPages] = {};
     float mTabW[kMaxPages] = {};
     bool  mTabInit = false;

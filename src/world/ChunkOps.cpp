@@ -29,6 +29,7 @@
 #include <mc/world/level/block/states/BlockStateInstance.h>
 #include <mc/world/level/chunk/ChunkSource.h>
 #include <mc/world/level/chunk/LevelChunk.h>
+#include <mc/world/level/chunk/LevelChunkVolumeData.h>
 #include <mc/world/level/chunk/SubChunk.h>
 #include <mc/world/level/levelgen/structure/BoundingBox.h>
 #include <mc/world/level/levelgen/v1/HardcodedSpawnAreaType.h>
@@ -38,6 +39,8 @@
 
 #include <algorithm>
 #include <array>
+#include <set>
+#include <tuple>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -268,6 +271,7 @@ enum class JobKind {
     HsaBatchAdd,
     HsaAddAt,
     HsaAddAtMany,
+    HsaBlockAdd,
     BiomeList,
     BiomeProbe,
     BiomeFill,
@@ -1255,6 +1259,20 @@ std::string buildHsaRaw(std::vector<HsaBox> const& boxes) {
     return out;
 }
 
+// 把 HSA 盒子按位置排序（stable）：相同/重复盒子相邻排列，便于读取列表与 CoralFans /hsa list 查看叠加上限；
+// 不改变盒子内容与数量，只调整顺序。
+void normalizeHsaOrder(std::vector<HsaBox>& boxes) {
+    std::stable_sort(boxes.begin(), boxes.end(), [](HsaBox const& a, HsaBox const& b) {
+        if (a.x1 != b.x1) return a.x1 < b.x1;
+        if (a.y1 != b.y1) return a.y1 < b.y1;
+        if (a.z1 != b.z1) return a.z1 < b.z1;
+        if (a.x2 != b.x2) return a.x2 < b.x2;
+        if (a.y2 != b.y2) return a.y2 < b.y2;
+        if (a.z2 != b.z2) return a.z2 < b.z2;
+        return a.type < b.type;
+    });
+}
+
 // 从 LevelDB 读 HSA；返回是否成功读到并解析（raw 存在即成功，空列表也算成功）
 bool hsaReadDb(int cx, int cz, int dim, std::vector<HsaBox>& boxes, bool& keyFound, size_t& rawLen) {
     keyFound = false;
@@ -1541,6 +1559,15 @@ bool stepHsa(Job& job) {
             boxes  = memBoxes;
             source = "区块内存";
         }
+        // 诊断：游戏运行时结构刷新点（CoralFans 读取的 structureSpawnPos()）数量/唯一位置数，用于核对读-写一致性
+        size_t runtimeSpawns = 0, runtimeUnique = 0;
+        if (chunk) {
+            auto const sp = chunk->mLevelChunkVolumeData->structureSpawnPos();
+            runtimeSpawns  = sp.size();
+            std::set<std::tuple<int, int, int>> uniq;
+            for (auto const& p : sp) uniq.emplace(p.x, p.y, p.z);
+            runtimeUnique = uniq.size();
+        }
         int dupCount = 0;
         for (size_t i = 0; i < boxes.size(); ++i) {
             for (size_t j = 0; j < i; ++j) {
@@ -1554,7 +1581,7 @@ bool stepHsa(Job& job) {
             }
         }
         diag::log(
-            "HSA read (%d,%d) dim=%d: dbKeyFound=%d rawLen=%zu dbOk=%d dbAreas=%zu memAreas=%zu loaded=%d dup=%d",
+            "HSA read (%d,%d) dim=%d: dbKeyFound=%d rawLen=%zu dbOk=%d dbAreas=%zu memAreas=%zu loaded=%d dup=%d runtimeSpawns=%zu runtimeUnique=%zu",
             job.cx,
             job.cz,
             job.dim,
@@ -1564,7 +1591,9 @@ bool stepHsa(Job& job) {
             dbBoxes.size(),
             memBoxes.size(),
             chunk ? 1 : 0,
-            dupCount
+            dupCount,
+            runtimeSpawns,
+            runtimeUnique
         );
         dbgListChunkKeys(job.cx, job.cz, job.dim);
 
@@ -1612,6 +1641,7 @@ bool stepHsa(Job& job) {
     // 实测 1.26.60 游戏仍会读取该键用于结构刷怪（不读/不写 mSpawningAreas 内存），所以不需要写内存。
     std::vector<HsaBox> boxes = job.hsaBoxes;
     normalizeHsaBoxes(boxes);
+    normalizeHsaOrder(boxes); // 保存时同样按位置相邻分组，便于 CoralFans /hsa list 查看重复叠加
     if (boxes.empty()) {
         // 清空：写入 count=0 的负载（保留键；也可以删键，这里写空列表更直观）
         // 注意：游戏对 count=0 等价于没有 HSA
@@ -1829,6 +1859,7 @@ bool stepHsaBatchAdd(Job& job, Clock::time_point deadline) {
         job.hsaOldCount += static_cast<int>(existing.size());
         if (!job.hsaDuplicate) existing.clear();
         existing.push_back(box);
+        normalizeHsaOrder(existing);
 
         // 只写 LevelDB 57 号键（与 BedrockMap 相同；实测游戏会读取该键生效，不需要写 mSpawningAreas 内存）
         hsaWriteDb(cx, cz, job.dim, existing);
@@ -1878,6 +1909,164 @@ bool stepHsaBatchAdd(Job& job, Clock::time_point deadline) {
     return true;
 }
 
+// 快捷添加 HSA：扫描选区每列的可见顶面方块（与地图同层：主世界=高度图地表；下界=从玩家所在层向下第一个可见方块），
+// 若顶面方块 Name == target，则在其上方添加 HSA 刷新点（Y 偏移 yOff，盒子以刷新点为中心 ± half）。
+// 只修改匹配到目标方块的区块；duplicate=false 先替换这些区块原有 HSA，true 保留并原地追加（允许重复叠加）。
+bool stepHsaBlockAdd(Job& job, Clock::time_point deadline) {
+    BlockSource* region = currentServerRegion();
+    if (!region) return failJob(job, "单人服务端不可用");
+    int const yMin = std::max<int>(region->mMinHeight, -64);
+    int const yMax = std::min<int>(region->mMaxHeight, 319);
+    if (job.phase == 0) {
+        if (job.x2 < job.x1) std::swap(job.x1, job.x2);
+        if (job.z2 < job.z1) std::swap(job.z1, job.z2);
+        int const cx1 = job.x1 >> 4, cx2 = job.x2 >> 4;
+        int const cz1 = job.z1 >> 4, cz2 = job.z2 >> 4;
+        job.originX    = cx1;
+        job.originZ    = cz1;
+        job.sx         = cx2 - cx1 + 1;
+        job.sz         = cz2 - cz1 + 1;
+        job.total      = static_cast<size_t>(job.sx) * job.sz;
+        job.cursor     = 0;
+        job.placed     = 0;
+        job.skipped    = 0;
+        job.beSet      = 0;
+        job.groupCount = 0;
+        job.hsaOldCount = 0;
+        job.phase      = 1;
+    }
+    int const   half    = std::clamp(job.hsaHalf, 1, 64);
+    int const   yOff    = std::clamp(job.hsaYOff, -64, 64);
+    int const   pY      = static_cast<int>(std::floor(world().playerY));
+    int const   startY  = std::clamp(pY, yMin, yMax - 1);
+    bool const  nether  = (job.dim == 1);
+    std::string const target = job.name;
+
+    while (job.cursor < job.total) {
+        size_t idx = job.cursor++;
+        int const cx = job.originX + static_cast<int>(idx / job.sz);
+        int const cz = job.originZ + static_cast<int>(idx % job.sz);
+        LevelChunk* chunk = getLoadedChunk(*region, cx, cz);
+        if (!chunk) {
+            ++job.skipped;
+            continue;
+        }
+        int const xa = std::max(job.x1, cx * 16), xb = std::min(job.x2, cx * 16 + 15);
+        int const za = std::max(job.z1, cz * 16), zb = std::min(job.z2, cz * 16 + 15);
+        auto const& hm       = chunk->mHeightmap.get();
+        auto const& subs     = chunk->mSubChunks.get();
+        int const   subCount = static_cast<int>(subs.size());
+        std::vector<HsaBox> newBoxes;
+        for (int x = xa; x <= xb; ++x) {
+            for (int z = za; z <= zb; ++z) {
+                int const lx = x & 15, lz = z & 15;
+                int         topY = -1000000;
+                std::string nm;
+                if (!nether) {
+                    int const hIdx = lz * 16 + lx;
+                    int       top  = (hIdx < static_cast<int>(hm.size()) ? static_cast<int>(hm[hIdx].mVal) + yMin - 1 : yMin);
+                    top            = std::clamp(top, yMin, yMax);
+                    ChunkBlockPos const loc(
+                        static_cast<uchar>(lx),
+                        ChunkLocalHeight{static_cast<short>(top - chunk->mMin->y)},
+                        static_cast<uchar>(lz)
+                    );
+                    nm   = chunk->getBlock(loc).getTypeName();
+                    topY = top;
+                } else {
+                    int y = startY;
+                    while (y >= yMin) {
+                        int const r = (y - yMin) >> 4;
+                        if (r < 0 || r >= subCount || subs[r].isPlaceHolderSubChunk()) {
+                            int const rr = (r < 0) ? 0 : (r >= subCount ? subCount : r);
+                            y            = yMin + rr * 16 - 1;
+                            continue;
+                        }
+                        ChunkBlockPos const loc(
+                            static_cast<uchar>(lx),
+                            ChunkLocalHeight{static_cast<short>(y - chunk->mMin->y)},
+                            static_cast<uchar>(lz)
+                        );
+                        Block const&      b = chunk->getBlock(loc);
+                        std::string const n = b.getTypeName();
+                        if (n == "minecraft:air" || n == "minecraft:client_request_placeholder_block") {
+                            --y;
+                            continue;
+                        }
+                        nm   = n;
+                        topY = y;
+                        break;
+                    }
+                }
+                if (nm != target || topY < yMin) continue;
+                int const spawnY = std::clamp(topY + yOff, yMin + half, yMax - half + 1);
+                HsaBox    b{};
+                b.x1   = x - half;
+                b.x2   = x + half - 1;
+                b.z1   = z - half;
+                b.z2   = z + half - 1;
+                b.y1   = spawnY - half;
+                b.y2   = spawnY + half - 1;
+                b.type = job.hsaType;
+                newBoxes.push_back(b);
+                if (newBoxes.size() > 4096) {
+                    return failJob(job, "选区过大：匹配到超过 4096 个方块，请缩小选区后再试");
+                }
+            }
+        }
+        if (newBoxes.empty()) continue;
+        std::vector<HsaBox> existing;
+        {
+            std::vector<HsaBox> db;
+            bool                kf = false;
+            size_t              rl = 0;
+            if (hsaReadDb(cx, cz, job.dim, db, kf, rl)) existing = db;
+        }
+        job.hsaOldCount += static_cast<int>(existing.size());
+        if (!job.hsaDuplicate) existing.clear();
+        for (auto const& b : newBoxes) existing.push_back(b);
+        normalizeHsaOrder(existing);
+        hsaWriteDb(cx, cz, job.dim, existing);
+        job.placed += static_cast<int>(newBoxes.size());
+        ++job.groupCount;
+        if ((job.cursor & 3) == 0 && Clock::now() >= deadline) return false;
+    }
+    // 刷新读取列表（若正显示本维度某区块）
+    {
+        std::lock_guard<std::mutex> lock(g.mtx);
+        if (g.hsa.valid && g.hsa.dim == job.dim) {
+            std::vector<HsaBox> refreshed;
+            bool                kf = false;
+            size_t              rl = 0;
+            if (hsaReadDb(g.hsa.cx, g.hsa.cz, job.dim, refreshed, kf, rl)) {
+                g.hsa.boxes      = std::move(refreshed);
+                g.hsa.generation = ++g.serial;
+            }
+        }
+    }
+    diag::log(
+        "HSA blockAdd rect=(%d,%d)-(%d,%d) target=%s matched=%d chunks=%d old=%d duplicate=%d skippedUnloaded=%d type=%d half=%d yOff=%d",
+        job.x1, job.z1, job.x2, job.z2, target.c_str(), job.placed, job.groupCount, job.hsaOldCount,
+        job.hsaDuplicate ? 1 : 0, job.skipped, job.hsaType, half, yOff
+    );
+    job.result = "快捷添加 HSA：选区 (" + std::to_string(job.x1) + ", " + std::to_string(job.z1) + ")-(" + std::to_string(job.x2)
+               + ", " + std::to_string(job.z2) + ") 内顶面为「" + target + "」的列共 " + std::to_string(job.placed)
+               + " 个 → 已添加 " + std::to_string(job.placed) + " 个刷新点（类型 " + std::to_string(job.hsaType)
+               + "；刷新点 = 该方块上方 Y偏移 " + std::to_string(yOff) + " 格；盒子边长 " + std::to_string(half * 2)
+               + "）；涉及 " + std::to_string(job.groupCount) + " 个区块"
+               + (job.hsaDuplicate ? "；保留原有 HSA 并原地追加（允许重复叠加；原共 " + std::to_string(job.hsaOldCount) + " 个）"
+                                   : "；已替换匹配到方块的区块原有 HSA（原共 " + std::to_string(job.hsaOldCount) + " 个）；未匹配到目标方块的区块原有 HSA 不动")
+               + "；重复盒子已按位置相邻分组写入；跳过未加载 " + std::to_string(job.skipped)
+               + " 个区块；已写入 LevelDB 57 号键；退出重进后生效（或重新加载区块）"
+               + (job.dim == 1 && job.hsaType != 1
+                      ? "；注意：下界只有类型 1（下界要塞）会生成对应刷怪点，当前类型 " + std::to_string(job.hsaType) + " 通常不会在下界生效"
+                      : "");
+    if (job.placed > 0) {
+        setReloadHint("HSA 已修改（快捷添加 " + std::to_string(job.placed) + " 个刷新点）：退出重进后生效（或重新加载区块）");
+    }
+    return true;
+}
+
 // 在选中方块处新增 HSA：刷新点 = 选中方块上方 yOff 格（默认 +1，即方块顶面西北角）。
 // 盒子以刷新点为中心（边长 2*half 的立方体）。游戏按“盒子中心 X/Z 列、盒子 Y 范围内最高的可生成位置”取刷新点，
 // 因此盒子 Y 必须包含刷新点上方至少 2 格（这里以刷新点为中心 ±half，half>=2 自动满足）。
@@ -1917,6 +2106,7 @@ bool stepHsaAddAt(Job& job) {
     job.hsaOldCount    = oldCount;
     if (!job.hsaDuplicate) existing.clear();
     existing.push_back(box);
+    normalizeHsaOrder(existing);
 
     bool dbOk = hsaWriteDb(cx, cz, job.dim, existing);
     if (!dbOk) return failJob(job, "写入 LevelDB 57 号键失败（DBStorage 不可用）");
@@ -2014,6 +2204,7 @@ bool stepHsaAddAtMany(Job& job, Clock::time_point deadline) {
         if (cx != job.originX || cz != job.originZ) {
             // 切到下一个区块：先写回上一个区块，再读新块已有 HSA
             if (job.originX != 0x7fffffff) {
+                normalizeHsaOrder(job.hsaBoxes);
                 hsaWriteDb(job.originX, job.originZ, job.dim, job.hsaBoxes);
             }
             job.originX = cx;
@@ -2046,6 +2237,7 @@ bool stepHsaAddAtMany(Job& job, Clock::time_point deadline) {
     }
     // 写回最后一个区块
     if (job.originX != 0x7fffffff) {
+        normalizeHsaOrder(job.hsaBoxes);
         hsaWriteDb(job.originX, job.originZ, job.dim, job.hsaBoxes);
     }
     // 刷新读取列表：若读取列表正显示某区块，重新从 DB 读取其 HSA，避免批量后列表仍是旧数据
@@ -3251,6 +3443,8 @@ bool stepJob(Job& job, Clock::time_point deadline) {
         return stepHsaAddAt(job);
     case JobKind::HsaAddAtMany:
         return stepHsaAddAtMany(job, deadline);
+    case JobKind::HsaBlockAdd:
+        return stepHsaBlockAdd(job, deadline);
     case JobKind::BiomeProbe:
         return stepBiomeProbe(job);
     case JobKind::BiomeFill:
@@ -3409,6 +3603,23 @@ void requestHsaAddAtMany(std::vector<HsaPoint> const& points, int halfSize, int 
     j.hsaHalf      = halfSize;
     j.hsaYOff      = yOff;
     j.hsaDuplicate = duplicate;
+    enqueue(std::move(j));
+}
+
+void requestHsaBlockAdd(int x1, int z1, int x2, int z2, int dim, int type, int halfSize, int yOff, std::string const& blockName, bool duplicate) {
+    Job j;
+    j.kind         = JobKind::HsaBlockAdd;
+    j.label        = "快捷添加 HSA（指定方块上方）";
+    j.x1           = x1;
+    j.z1           = z1;
+    j.x2           = x2;
+    j.z2           = z2;
+    j.dim          = dim;
+    j.hsaType      = type;
+    j.hsaHalf      = halfSize;
+    j.hsaYOff      = yOff;
+    j.hsaDuplicate = duplicate;
+    j.name         = blockName;
     enqueue(std::move(j));
 }
 
