@@ -1,4 +1,4 @@
-﻿#include "ui/MapView.h"
+#include "ui/MapView.h"
 
 #include "diag/Log.h"
 #include "ui/UiTheme.h"
@@ -28,6 +28,7 @@ auto blockMaterialType(BlockTypeT const& bt) {
     if constexpr (requires { bt.mMaterial->mType; }) return bt.mMaterial->mType;
     else return bt.mMaterial.mType;
 }
+
 
 // 游戏地图色（0xAARRGGBB）→ ImGui ImU32（R 在最低字节）
 uint32_t argbToImGui(int argb) {
@@ -121,6 +122,166 @@ bool mouseOverSelection(
         }
     }
     return false;
+}
+
+// ---------------------------------------------------------------------------
+// 选区交互自绘鼠标光标（对应参考图 1–4 的矢量造型）
+//   普通框选：十字（4 条短臂 + 中心点）；加选：十字 + 右下角加号；减选：十字 + 右下角减号；
+//   移动选区：经典箭头指针 + 右下角虚线小选框。
+// 以鼠标热点为局部原点，单位 = ImGui 像素（已随 DPI/界面缩放）；黑色墨线 + 白色描边（halo）保证在
+// 深/浅色地图上都清晰；拖动中整体略微放大并叠加主题色光晕。轴对齐笔画用整像素矩形绘制，保持锐利。
+// ---------------------------------------------------------------------------
+constexpr ImU32 kCursorInk      = IM_COL32(18, 20, 26, 255);
+constexpr ImU32 kCursorHalo     = IM_COL32(255, 255, 255, 244);
+constexpr ImU32 kCursorFill     = IM_COL32(255, 255, 255, 242);
+constexpr ImU32 kCursorBoxFill  = IM_COL32(243, 245, 249, 205);
+constexpr float kCursorBarHalo  = 1.0f; // 轴对齐笔画每侧白边（整像素）
+constexpr float kCursorGlowGrow = 2.6f; // 拖动中光晕每侧外扩
+
+struct CursorPaint {
+    ImDrawList* dl     = nullptr;
+    ImVec2      origin = ImVec2(0.0f, 0.0f); // 鼠标热点（已对齐整像素）
+    float       scale  = 1.0f;              // 拖动中 1.08，其余 1.0
+    bool        glowOn = false;
+    ImU32       glow   = 0;
+
+    // 箭头斜线 / 多边形用（保留参考图比例，不强制整像素）
+    ImVec2 at(float x, float y) const { return ImVec2(origin.x + x * scale, origin.y + y * scale); }
+    // 轴对齐矩形用（整像素对齐，避免 2px 笔画发虚）
+    ImVec2 px(float x, float y) const {
+        return ImVec2(origin.x + std::round(x * scale), origin.y + std::round(y * scale));
+    }
+};
+
+// 屏幕坐标下的轴对齐实心条
+struct CursorBar {
+    float x0 = 0.0f, y0 = 0.0f, x1 = 0.0f, y1 = 0.0f;
+};
+
+// 轴对齐笔画：先主题色光晕、再白色描边、最后墨线（分三遍画，避免笔画交叠处互相盖住）
+void paintCursorBars(CursorPaint const& p, CursorBar const* bars, int count) {
+    if (p.glowOn && p.glow != 0) {
+        for (int i = 0; i < count; ++i) {
+            CursorBar const& b = bars[i];
+            p.dl->AddRectFilled(
+                ImVec2(b.x0 - kCursorGlowGrow, b.y0 - kCursorGlowGrow),
+                ImVec2(b.x1 + kCursorGlowGrow, b.y1 + kCursorGlowGrow),
+                p.glow
+            );
+        }
+    }
+    for (int i = 0; i < count; ++i) {
+        CursorBar const& b = bars[i];
+        p.dl->AddRectFilled(
+            ImVec2(b.x0 - kCursorBarHalo, b.y0 - kCursorBarHalo),
+            ImVec2(b.x1 + kCursorBarHalo, b.y1 + kCursorBarHalo),
+            kCursorHalo
+        );
+    }
+    for (int i = 0; i < count; ++i) {
+        CursorBar const& b = bars[i];
+        p.dl->AddRectFilled(ImVec2(b.x0, b.y0), ImVec2(b.x1, b.y1), kCursorInk);
+    }
+}
+
+// 横 / 纵笔画：线宽恒为 2px（拖动缩放只作用于位置与长度，线宽不忽粗忽细）
+CursorBar cursorHBar(CursorPaint const& p, float x0, float x1, float yCenter) {
+    float const y = p.origin.y + std::round(yCenter * p.scale);
+    return CursorBar{
+        p.origin.x + std::round(x0 * p.scale), y - 1.0f, p.origin.x + std::round(x1 * p.scale), y + 1.0f
+    };
+}
+
+CursorBar cursorVBar(CursorPaint const& p, float xCenter, float y0, float y1) {
+    float const x = p.origin.x + std::round(xCenter * p.scale);
+    return CursorBar{
+        x - 1.0f, p.origin.y + std::round(y0 * p.scale), x + 1.0f, p.origin.y + std::round(y1 * p.scale)
+    };
+}
+
+// 十字（图 1）+ 可选右下角加号 / 减号（图 2 / 图 3）：
+//   中心 2×2 点；四条 10px 短臂，内端距中心 6px；加号 / 减号中心 (+17, +18)、尺寸 12px（与参考图比例一致）
+void drawCrosshairCursor(CursorPaint const& p, int badge) {
+    CursorBar bars[8];
+    int       n = 0;
+    bars[n++]   = CursorBar{p.origin.x - 1.0f, p.origin.y - 1.0f, p.origin.x + 1.0f, p.origin.y + 1.0f}; // 中心点
+    bars[n++]   = cursorVBar(p, 0.0f, -16.0f, -6.0f); // 上臂
+    bars[n++]   = cursorVBar(p, 0.0f, 6.0f, 16.0f);   // 下臂
+    bars[n++]   = cursorHBar(p, -16.0f, -6.0f, 0.0f); // 左臂
+    bars[n++]   = cursorHBar(p, 6.0f, 16.0f, 0.0f);   // 右臂
+    if (badge > 0) {
+        // 右下角加号：横竖各 12px、线宽 2px
+        bars[n++] = cursorHBar(p, 11.0f, 23.0f, 18.0f);
+        bars[n++] = cursorVBar(p, 17.0f, 12.0f, 24.0f);
+    } else if (badge < 0) {
+        // 右下角减号：12×2 横杠
+        bars[n++] = cursorHBar(p, 11.0f, 23.0f, 18.0f);
+    }
+    paintCursorBars(p, bars, n);
+}
+
+// 移动选区（图 4）：左上角经典箭头指针（尖端 = 鼠标热点）+ 右下角 13×10 虚线小选框
+void drawMoveCursor(CursorPaint const& p) {
+    // 指针轮廓（局部坐标；总高 18px，右翼 (9,12.5)、内凹 (4,12.5)、尾端 (0,18)，对应参考图比例）
+    ImVec2 const pts[4] = {
+        p.at(0.0f, 0.0f),
+        p.at(9.0f, 12.5f),
+        p.at(4.0f, 12.5f),
+        p.at(0.0f, 18.0f),
+    };
+    if (p.glowOn && p.glow != 0) {
+        p.dl->AddPolyline(pts, 4, p.glow, ImDrawFlags_Closed, 8.0f); // 拖动中主题色光晕
+    }
+    // 白色描边 + 白色填充 + 黑色轮廓：经典指针黑边白底，在深 / 浅色地图上都清晰
+    p.dl->AddPolyline(pts, 4, kCursorHalo, ImDrawFlags_Closed, 4.2f);
+    p.dl->AddConcavePolyFilled(pts, 4, kCursorFill);
+    p.dl->AddPolyline(pts, 4, kCursorInk, ImDrawFlags_Closed, 2.0f);
+
+    // 右下角虚线小选框：13×10（局部 x 12..25、y 18..28），顶边与指针尾部平齐
+    ImVec2 const r0 = p.px(12.0f, 18.0f);
+    ImVec2 const r1 = p.px(25.0f, 28.0f);
+    if (p.glowOn && p.glow != 0) {
+        p.dl->AddRectFilled(
+            ImVec2(r0.x - kCursorGlowGrow, r0.y - kCursorGlowGrow),
+            ImVec2(r1.x + kCursorGlowGrow, r1.y + kCursorGlowGrow),
+            p.glow
+        );
+    }
+    p.dl->AddRectFilled(r0, r1, kCursorBoxFill); // 浅色半透明填充，保留底图
+
+    // 四边虚线：按边长均分，每边首尾两段落在角上（端点对称）；白描边与墨线分两遍绘制
+    constexpr float kDash = 3.0f;
+    constexpr float kGap  = 1.5f;
+    CursorBar       bars[24];
+    int             n = 0;
+    auto            addEdge = [&](ImVec2 a, ImVec2 b, bool horizontal) {
+        float const L = horizontal ? (b.x - a.x) : (b.y - a.y);
+        if (L < 1.0f) return;
+        int const   segs = std::max(1, static_cast<int>(std::lround((L + kGap) / (kDash + kGap))));
+        float const dash = (L - kGap * static_cast<float>(segs - 1)) / static_cast<float>(segs);
+        if (dash < 0.8f) {
+            if (n < 24) {
+                bars[n++] = horizontal ? CursorBar{a.x, a.y - 1.0f, b.x, a.y + 1.0f}
+                                       : CursorBar{a.x - 1.0f, a.y, a.x + 1.0f, b.y};
+            }
+            return;
+        }
+        for (int i = 0; i < segs && n < 24; ++i) {
+            float const s0 = static_cast<float>(i) * (dash + kGap);
+            float const s1 = s0 + dash;
+            bars[n++] = horizontal ? CursorBar{a.x + s0, a.y - 1.0f, a.x + s1, a.y + 1.0f}
+                                   : CursorBar{a.x - 1.0f, a.y + s0, a.x + 1.0f, a.y + s1};
+        }
+    };
+    addEdge(r0, ImVec2(r1.x, r0.y), true);  // 上边
+    addEdge(r0, ImVec2(r0.x, r1.y), false); // 左边
+    addEdge(ImVec2(r0.x, r1.y), r1, true);  // 下边
+    addEdge(ImVec2(r1.x, r0.y), r1, false); // 右边
+
+    CursorPaint box = p;
+    box.glowOn      = false; // 选框光晕已在上方按整体矩形画过，虚线本身不再叠加
+    box.glow        = 0;
+    paintCursorBars(box, bars, n);
 }
 
 } // namespace
@@ -878,6 +1039,127 @@ void MapView::applyCrosshairSnapshot() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// 选区交互自绘光标：状态判定与绘制
+// ---------------------------------------------------------------------------
+
+MapView::CursorState MapView::resolveCursorState(ImVec2 mouse, ImVec2 center, int mwx, int mwz) const {
+    CursorState    st;
+    ImGuiIO const& io = ImGui::GetIO();
+
+    // 仅在悬停地图画布、或本帧仍由地图画布捕获的选区/移动拖拽期间替换光标；平移地图保持默认光标。
+    bool const ownActive = mRightDown || mMoveActive || mDragMode != DragMode::None || mMultiDrag;
+    if (mPanning) return st;
+    if (!ImGui::IsMousePosValid(&io.MousePos)) return st;
+    if (io.WantTextInput) return st;
+    if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) return st;
+    if (!(mHovered || ownActive)) return st;
+    // 悬停时若有其它控件处于激活状态（如拖动页签/滑块），说明当前不是地图选区操作 → 不替换光标；
+    // 本帧由画布捕获的拖拽（ownActive）除外（此时当前激活项就是地图画布的 InvisibleButton）。
+    if (!ownActive && ImGui::IsAnyItemActive()) return st;
+
+    st.show = true;
+
+    // 1) 正在移动选区：保持移动光标直到松开（中途松开修饰键也不变）
+    if (mMoveActive) {
+        st.kind   = CursorKind::Move;
+        st.active = true;
+        return st;
+    }
+    // 2) 正在拖动框选：按开始时的操作保持加 / 减 / 普通十字到松开
+    if (mDragMode != DragMode::None) {
+        st.kind   = mDragMode == DragMode::Add ? CursorKind::Add
+                  : mDragMode == DragMode::Subtract ? CursorKind::Subtract
+                                                    : CursorKind::Select;
+        st.active = true;
+        return st;
+    }
+    // 3) Ctrl+拖动连续多选（橙色点）：不是加/减选框 → 普通十字，高亮显示
+    if (mMultiDrag) {
+        st.kind   = CursorKind::Select;
+        st.active = true;
+        return st;
+    }
+    // 4) 选择键已按下、尚未超过拖动阈值：按“此刻拖动会执行什么”推导，与 drawCanvas 里拖动开始的分支保持一致
+    if (mRightDown) {
+        if (!mRightSuppress && mDragPending) {
+            if (mDragCtrl && !io.KeyShift && !io.KeyAlt) {
+                st.kind = CursorKind::Select; // Ctrl+拖动 → 连续多选方块
+            } else if (mDragCtrl) {
+                st.kind = io.KeyAlt ? CursorKind::Subtract : CursorKind::Add; // Ctrl+Shift/Alt（未按在选区上）
+            } else if (io.KeyShift) {
+                st.kind = CursorKind::Add; // Shift 优先于 Alt（与拖动分支一致）
+            } else if (io.KeyAlt) {
+                st.kind = CursorKind::Subtract;
+            } else {
+                st.kind = mSelMode == SelMode::Add ? CursorKind::Add
+                        : mSelMode == SelMode::Subtract ? CursorKind::Subtract
+                                                        : CursorKind::Select;
+            }
+            return st;
+        }
+        // 双击选整区块等不会产生框选的按下 → 普通十字（即使按着 Shift/Alt 也不显示加/减号）
+        st.kind = CursorKind::Select;
+        return st;
+    }
+
+    // 5) 悬停（选择键未按下）：按按下后实际会执行的操作推导
+    bool const ctrlMoveMod = io.KeyCtrl && (io.KeyShift || io.KeyAlt);
+    // Ctrl+Shift/Alt 悬停在选区（内部或轮廓 8px 内）上 → 按住即可整体移动选区。
+    // 优先用本帧交互块算好的 mMoveHover；刚结束移动/框选的那一帧它尚未刷新，这里按同样规则补算一次。
+    bool overSel = ctrlMoveMod && mMoveHover;
+    if (!overSel && ctrlMoveMod && !mSelOps.empty()) {
+        SelRegion const region = buildSelRegion(mSelOps);
+        if (region.valid) overSel = mouseOverSelection(region, mouse, center, mZoom, mCenterX, mCenterZ, mwx, mwz);
+    }
+    if (overSel) {
+        st.kind = CursorKind::Move;
+        return st;
+    }
+    if (io.KeyCtrl) {
+        // Ctrl+Shift/Alt 未按在选区上 → 加/减选框（Alt 优先，与拖动分支一致）；仅 Ctrl → 多点选择
+        st.kind = (io.KeyShift || io.KeyAlt) ? (io.KeyAlt ? CursorKind::Subtract : CursorKind::Add)
+                                             : CursorKind::Select;
+    } else if (io.KeyShift) {
+        st.kind = CursorKind::Add;
+    } else if (io.KeyAlt) {
+        st.kind = CursorKind::Subtract;
+    } else {
+        st.kind = mSelMode == SelMode::Add ? CursorKind::Add
+                : mSelMode == SelMode::Subtract ? CursorKind::Subtract
+                                                : CursorKind::Select;
+    }
+    return st;
+}
+
+void MapView::drawSelectionCursor(CursorState const& state, ImVec2 mouse) const {
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    if (!dl) return;
+
+    CursorPaint p;
+    p.dl     = dl;
+    p.origin = ImVec2(std::floor(mouse.x), std::floor(mouse.y)); // 热点对齐整像素，轴对齐笔画保持锐利
+    p.scale  = state.active ? 1.08f : 1.0f;                      // 拖动中略微放大
+    p.glowOn = state.active;
+    p.glow   = state.active ? UiTheme::getInstance().accentU32(0.45f) : 0u;
+
+    switch (state.kind) {
+    case CursorKind::Move:
+        drawMoveCursor(p);
+        break;
+    case CursorKind::Add:
+        drawCrosshairCursor(p, 1);
+        break;
+    case CursorKind::Subtract:
+        drawCrosshairCursor(p, -1);
+        break;
+    case CursorKind::Select:
+    default:
+        drawCrosshairCursor(p, 0);
+        break;
+    }
+}
+
 void MapView::drawCanvas(ImVec2 rectMin, ImVec2 rectMax, bool hovered) {
     mLastRectMin = rectMin;
     mLastRectMax = rectMax;
@@ -1322,8 +1604,15 @@ void MapView::drawCanvas(ImVec2 rectMin, ImVec2 rectMax, bool hovered) {
             std::snprintf(buf, sizeof(buf), "按住%s拖动可移动选区（Ctrl+Shift / Ctrl+Alt）", selBtnName);
         }
         ImVec2 const ts = ImGui::CalcTextSize(buf);
-        ImVec2       p(mouse.x + 16.0f, mouse.y + 18.0f);
-        p.x = std::clamp(p.x, rectMin.x + 6.0f, std::max(rectMin.x + 6.0f, rectMax.x - ts.x - 20.0f));
+        // 移动光标右下角带虚线小选框（约到 +30px）：提示框默认右移避让，右侧放不下时改放光标左侧 / 下方
+        float const  maxPX = rectMax.x - ts.x - 20.0f;
+        ImVec2       p(mouse.x + 40.0f, mouse.y + 18.0f);
+        if (p.x > maxPX) {
+            float const leftPX = mouse.x - ts.x - 34.0f;
+            if (leftPX >= rectMin.x + 6.0f) p.x = leftPX;
+            else p.y = mouse.y + 40.0f; // 画布较窄、左右都放不下 → 放光标下方
+        }
+        p.x = std::clamp(p.x, rectMin.x + 6.0f, std::max(rectMin.x + 6.0f, maxPX));
         p.y = std::clamp(p.y, rectMin.y + 6.0f, std::max(rectMin.y + 6.0f, rectMax.y - ts.y - 16.0f));
         ImVec2 const q0(p.x - 7.0f, p.y - 4.0f);
         ImVec2 const q1(p.x + ts.x + 7.0f, p.y + ts.y + 4.0f);
@@ -1443,6 +1732,17 @@ void MapView::drawCanvas(ImVec2 rectMin, ImVec2 rectMax, bool hovered) {
 
     // 画布边框
     dl->AddRect(rectMin, rectMax, IM_COL32(70, 76, 90, 255), 0.0f, 0, 1.0f);
+
+    // ---- 选区交互自绘光标（前景层，覆盖窗口与地图内容）----
+    // 仅在悬停地图画布（或本帧由画布捕获的选区/移动拖拽）时替换 ImGui 软件光标；
+    // 离开画布或操作结束时不再调用 SetMouseCursor，下一帧自动恢复默认光标。
+    {
+        CursorState const cursor = resolveCursorState(mouse, center, mwx, mwz);
+        if (cursor.show) {
+            ImGui::SetMouseCursor(ImGuiMouseCursor_None); // 隐藏软件光标，避免默认箭头与自绘光标叠在一起
+            drawSelectionCursor(cursor, mouse);
+        }
+    }
 
     handleWheel();
 }

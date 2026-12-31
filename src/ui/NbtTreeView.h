@@ -20,6 +20,7 @@ namespace bedieditor {
 //   - 搜索节点（自动展开匹配路径）
 //   - 十六进制显示/编辑整数
 //   - 叶子节点行内编辑（布尔开关/数字/字符串）
+//   - 数值编辑：滚轮加减（悬停 / 编辑中，Shift 加速；十六进制也可用）；长按 -/+ 连续加速加减
 //   - 多选（右键点选 + 按住右键上下拖动刷选）、右键上下文菜单
 //     （复制 / 剪切 / 删除 / 粘贴 / 替换 / 导出片段 / 导入片段）
 //   - 键盘快捷键：Ctrl+Z 撤销、Ctrl+Y / Ctrl+Shift+Z 重做、Ctrl+C 复制、Ctrl+X 剪切、
@@ -170,6 +171,7 @@ private:
     float mScrollTarget = 0.0f; // 目标滚动位置
     float mLastScroll   = 0.0f; // 上一帧结束时的滚动位置
     float mLastScrollMax = 0.0f; // 上一帧树的可滚动最大距离
+    bool  mWheelOverNumeric = false; // 上一帧滚轮落在数值框（悬停 / 编辑中）：本帧树不响应滚轮
 
     // ---- 多选 / 右键 ----
     std::set<std::string>  mSelected;

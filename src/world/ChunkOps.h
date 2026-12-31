@@ -70,6 +70,11 @@ void requestHsaAddAt(int x, int y, int z, int halfSize, int yOff, int dim, int t
 // HSA：对多个方块位置批量新增刷怪点（地图 Ctrl+右键多选）；规则同 requestHsaAddAt，
 // 按区块分组写入各自区块的 HSA 列表（LevelDB 57 号键）；duplicate 语义同上（false=替换各区块原有 HSA，true=保留并原地追加）。
 void requestHsaAddAtMany(std::vector<HsaPoint> const& points, int halfSize, int yOff, int dim, int type, bool duplicate = false);
+// HSA 快捷添加：扫描选区 (x1,z1)-(x2,z2) 每列的可见顶面方块（与地图同层：主世界=高度图地表；下界=从玩家所在层向下第一个可见方块），
+// 若该顶面方块 Name == blockName，则在其上方添加 HSA 刷新点（Y 偏移 yOff，盒子以刷新点为中心 ± halfSize）。
+// 只修改匹配到目标方块的区块（未匹配区块原有 HSA 不动）；duplicate 语义同上（false=替换匹配区块原有 HSA，true=保留并原地追加）。
+// 添加的盒子按位置相邻分组写入（相同盒子连续排列），便于 CoralFans /hsa list 与读取列表查看重复项。
+void requestHsaBlockAdd(int x1, int z1, int x2, int z2, int dim, int type, int halfSize, int yOff, std::string const& blockName, bool duplicate = false);
 
 // HSA：扫描附近区块，找出哪些区块带有 HSA（提示用户去读那个区块）
 struct HsaChunkHit {

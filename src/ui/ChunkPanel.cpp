@@ -10,6 +10,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -22,6 +23,17 @@ namespace {
 int const  kHsaTypes[]   = {1, 2, 3, 5};
 char const* kHsaNames[]  = {"1 下界要塞", "2 沼泽小屋", "3 海底神殿", "5 掠夺者前哨站"};
 int const  kHsaTypeCount = 4;
+
+// 快捷添加 HSA 的目标方块默认值（Bedrock 方块命名空间ID；注意下界砖块在基岩版是单数 minecraft:nether_brick）
+char const* defaultHsaBlock(int type) {
+    switch (type) {
+    case 1: return "minecraft:nether_brick";   // 下界要塞：下界砖块
+    case 2: return "minecraft:spruce_planks";  // 女巫小屋：云杉木板
+    case 3: return "minecraft:prismarine";     // 海底神殿：海晶石
+    case 5: return "minecraft:birch_planks";   // 掠夺者前哨站：白桦木板
+    default: return "minecraft:nether_brick";
+    }
+}
 } // namespace
 
 ChunkPanel& ChunkPanel::getInstance() {
@@ -243,10 +255,12 @@ void ChunkPanel::draw() {
         static int  s_half    = 8; // 盒子半宽/半高：8 → 16×16×16 立方体，以刷新点为中心
         static int  s_yOff    = 1; // 刷新点 = 选中方块 y + Y 偏移（默认 +1：站在选中方块上面）
         static bool s_dup     = false; // 重复添加 HSA：false=替换目标区块原有 HSA；true=保留原有并原地追加（允许重复叠加）
+        static char s_targetBlock[64] = "minecraft:nether_brick"; // 快捷添加：目标方块 Name（可修改，可恢复当前类型默认）
         // 切换维度时给对应维度的默认类型：下界只有「1 下界要塞」会在下界生效；2/3/5 是主世界结构
         if (s_lastDim != w.dimId) {
             s_lastDim = w.dimId;
             s_newType = (w.dimId == 1) ? 0 : 1;
+            std::snprintf(s_targetBlock, sizeof(s_targetBlock), "%s", defaultHsaBlock(kHsaTypes[s_newType]));
         }
         int const   halfClamp = std::clamp(s_half, 1, 64);
         int const   yOffClamp = std::clamp(s_yOff, -64, 64);
@@ -255,7 +269,8 @@ void ChunkPanel::draw() {
         {
             char const* const dupHint =
                 "不勾选（默认）：先替换目标区块原有 HSA，再添加本次 HSA；勾选：保留原有 HSA，直接原地追加（允许相同/重复盒子叠加，读取列表与 CoralFans 等工具中可见多个）。"
-                "对「在选中方块位置新增」「批量添加 HSA 到地图多选的方块」「整区块批量添加」均生效；区块粘贴仍按原规则替换目标 HSA。";
+                "对「在选中方块位置新增」「批量添加 HSA 到地图多选的方块」「整区块批量添加」「快捷添加（目标方块上方）」均生效；区块粘贴仍按原规则替换目标 HSA。"
+                "重复盒子会按位置相邻分组写入（相同盒子连续排列），便于 CoralFans /hsa list 查看每个位置的多个叠加上限。";
             ImGui::Checkbox("重复添加 HSA", &s_dup);
             hints::tipLast(dupHint);
             if (hints::inlineDesc()) {
@@ -268,7 +283,9 @@ void ChunkPanel::draw() {
         }
 
         ImGui::SetNextItemWidth(180.0f);
-        ImGui::Combo("新增类型", &s_newType, kHsaNames, kHsaTypeCount);
+        if (ImGui::Combo("新增类型", &s_newType, kHsaNames, kHsaTypeCount)) {
+            std::snprintf(s_targetBlock, sizeof(s_targetBlock), "%s", defaultHsaBlock(kHsaTypes[std::clamp(s_newType, 0, kHsaTypeCount - 1)]));
+        }
         {
             char const* typeHint = w.dimId == 1
                 ? "下界：只有「1 下界要塞」会生成下界要塞的刷怪点；2 沼泽小屋 / 3 海底神殿 / 5 掠夺者前哨站 仅对应主世界结构。"
@@ -345,6 +362,55 @@ void ChunkPanel::draw() {
                     hints::hintIcon("Ctrl+右键点击地图可切换多选方块；Ctrl+右键拖动可连续多选（沿路径添加橙色点，不再加选框）；再点已选方块取消。批量添加 HSA 会给每个多选方块加一个刷新点。", "##multiPickHint");
                 }
             }
+        }
+
+        // 快捷添加：选区每列可见顶面为目标方块时，在其上方添加 HSA 刷新点
+        {
+            ImGui::Separator();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted("快捷添加（给选中区域同一种方块上方加 HSA）:");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(240.0f);
+            ImGui::InputTextWithHint("##hsaQuickBlock", "目标方块 Name，如 minecraft:gold_block", s_targetBlock, sizeof(s_targetBlock));
+            {
+                char const* const blockHint =
+                    "目标方块 Name（命名空间ID，可修改；如 minecraft:gold_block 金块）。默认随新增类型变化："
+                    "下界要塞=下界砖块(minecraft:nether_brick)、女巫小屋=云杉木板(minecraft:spruce_planks)、"
+                    "海底神殿=海晶石(minecraft:prismarine)、掠夺者前哨站=白桦木板(minecraft:birch_planks)；点「恢复默认方块」还原。"
+                    "扫描规则与地图同层：主世界取高度图地表方块，下界从玩家所在层向下找第一个可见方块；该列顶面方块 == 目标方块时，"
+                    "在其上方 Y偏移 格添加刷新点（盒子半宽/类型/重复添加 同上）。只修改匹配到目标方块的区块；未匹配的区块原有 HSA 不动。";
+                hints::tipLast(blockHint);
+                hints::descLine("（默认：下界要塞=下界砖块、女巫小屋=云杉木板、海底神殿=海晶石、掠夺者前哨站=白桦木板；可改为金块等任意方块 Name）");
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("恢复默认方块")) {
+                std::snprintf(s_targetBlock, sizeof(s_targetBlock), "%s", defaultHsaBlock(selTypeVal));
+            }
+            hints::tipLast("恢复为当前新增类型的默认目标方块");
+            if (ImGui::Button("快捷添加 HSA：给选中区域内目标方块上方加刷新点")) {
+                if (sel.valid) {
+                    std::string block = s_targetBlock;
+                    // 去空白、转小写、补命名空间
+                    std::string norm;
+                    for (char ch : block) {
+                        if (ch != ' ' && ch != '\t') norm.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+                    }
+                    if (!norm.empty() && norm.find(':') == std::string::npos) norm = "minecraft:" + norm;
+                    if (!norm.empty()) {
+                        ops::requestHsaBlockAdd(sel.x1, sel.z1, sel.x2, sel.z2, w.dimId, selTypeVal, halfClamp, yOffClamp, norm, s_dup);
+                    }
+                }
+            }
+            hints::tipLast("在选区每列顶面方块 == 目标方块的位置上方添加 HSA 刷新点（与地图同层；按「重复添加 HSA」决定替换/原地追加；只改匹配到的区块）");
+            if (sel.valid) {
+                ImGui::TextDisabled(
+                    "选区 (%d, %d)-(%d, %d)：顶面方块为「%s」的列 → 上方 Y偏移 %d 格加刷新点；盒子 %d³",
+                    sel.x1, sel.z1, sel.x2, sel.z2, s_targetBlock, yOffClamp, halfClamp * 2
+                );
+            } else {
+                ImGui::TextDisabled("（先在地图框选一个区域，再点快捷添加；目标方块可改成金块等任意方块 Name）");
+            }
+            ImGui::Separator();
         }
 
         if (ImGui::Button("批量：给选区覆盖的区块加整区块 HSA")) {

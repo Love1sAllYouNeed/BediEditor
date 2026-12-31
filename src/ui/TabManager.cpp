@@ -495,6 +495,10 @@ void TabManager::drawMainStrip(ImVec2 winMin, ImVec2 winMax, Style const& st) {
     mMainMax   = winMax;
     mMainFrame = ImGui::GetFrameCount();
 
+    // 正在拖动主窗口（拖标题栏/空白处）时，页签只随窗口刚性平移，不播放任何相对滑动动画
+    ImGuiWindow* const mainWin   = ImGui::GetCurrentWindow();
+    bool const         winMoving = (GImGui->MovingWindow != nullptr) && (GImGui->MovingWindow->RootWindow == mainWin->RootWindow);
+
     float const availW = std::max(40.0f, ImGui::GetContentRegionAvail().x);
     float const fontSz = ImGui::GetFontSize();
     float const sc     = std::clamp(fontSz / 18.0f, 0.86f, 1.30f);
@@ -504,6 +508,15 @@ void TabManager::drawMainStrip(ImVec2 winMin, ImVec2 winMax, Style const& st) {
     ImGui::InvisibleButton("##navClassic", ImVec2(availW, rowH + 2.0f));
     ImVec2 const p0 = ImGui::GetItemRectMin();
     ImDrawList*  dl = ImGui::GetWindowDrawList();
+
+    // 页签位置是屏幕坐标，而滑动动画的目标位置（p0.x + 累计宽度）会随主窗口整体移动每帧平移。
+    // 若直接拿上一帧的 mTabX 朝新目标做指数滑动，拖动窗口时页签就会一直滞后/追赶窗口，看起来左右晃动。
+    // 所以先按「页签行原点位移」把上一帧坐标整体平移，再做滑动：窗口自身的平移被完全抵消，
+    // 动画只剩下页签之间的相对布局变化（让位 / 落位 / 合并），页签随窗口刚性同行。
+    float const rowDX = mTabInit ? (p0.x - mRowX0) : 0.0f;
+    if (rowDX != 0.0f) {
+        for (int pg = 0; pg < mCount; ++pg) mTabX[pg] += rowDX;
+    }
 
     mRowX0 = p0.x;
     mRowY0 = p0.y;
@@ -583,7 +596,8 @@ void TabManager::drawMainStrip(ImVec2 winMin, ImVec2 winMax, Style const& st) {
             x += widths[pg];
         }
     }
-    bool const anim = st.animNav;
+    // 拖动主窗口期间直接到位（配合上方 rowDX 平移，页签与窗口严格同步）；未拖动窗口时保留原有滑动动画
+    bool const anim = st.animNav && !winMoving;
     if (!mTabInit || !anim) {
         for (int pg : layout) mTabX[pg] = targetX[pg];
         mTabInit = true;
