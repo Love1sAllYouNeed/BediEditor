@@ -27,9 +27,10 @@ public:
     static bool        isCapturingKey();
     static int         takeCapturedKey(); // 返回捕获到的 Win32 虚拟键码并清零；0=无/已取消
     static std::string keyDisplayName(int vk);
+    // 请求关闭：动画开启时先播放关闭淡出（鼠标状态延后到淡出结束由 EditorWindow 恢复）；动画关闭时立即关闭
     static void closeEditor();
 
-    // 窗口关闭后的状态恢复（Esc/M/X 三路共用）：
+    // 关闭完成后的状态恢复（X / Esc / 快捷键三路共用；关闭淡出时由 EditorWindow::finalizeClose 调用）：
     // 软件光标立即关闭（渲染线程安全）；grabMouse 延后到游戏线程执行
     static void restoreMouseState();
     static void acquireMouseState();

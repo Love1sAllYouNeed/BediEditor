@@ -7,21 +7,46 @@
 #include "ui/BlockInspector.h"
 #include "ui/ChunkPanel.h"
 #include "ui/EntityInspector.h"
+#include "ui/InventoryEditor.h"
 #include "ui/MapView.h"
+#include "ui/NameSuggest.h"
 #include "ui/PlayerPanel.h"
 #include "ui/SettingsPanel.h"
 #include "ui/StructurePanel.h"
 #include "ui/UiHints.h"
+#include "ui/UiLayout.h"
 #include "ui/UiTheme.h"
 #include "world/ChunkOps.h"
 #include "world/WorldData.h"
 
 #include <imgui.h>
+#include <imgui_internal.h> // ImGuiItemFlags_Disabled：关闭淡出期间屏蔽交互但不额外压暗（BeginDisabled 会乘 DisabledAlpha）
 
 #include <algorithm>
 #include <cmath>
 
 namespace bedieditor {
+
+namespace {
+constexpr float kOpenFadeSeconds  = 0.20f; // 打开淡入（界面动画开启时）
+constexpr float kCloseFadeSeconds = 0.20f; // 关闭淡出（界面动画开启时）
+
+// 关闭 / 切页 / 主窗口折叠时收尾：丢弃物品栏模态弹窗（InventoryEditor；否则可能残留在 OpenPopupStack
+// 挡住输入）与自动补全浮层状态（NameSuggest）。两者均可重复调用。
+void closeTransientEditors() {
+    inv::close();
+    suggest::reset();
+}
+
+// 仅可在渲染线程（EditorWindow::draw 内）调用：立即关闭当前所有 ImGui 弹窗（物品栏模态窗、NbtTreeView 的
+// 右键菜单 / 小模态窗、下拉框等），避免编辑器关闭 / 切页 / 折叠后残留在 OpenPopupStack 里挡住输入。
+// 物品栏弹窗被外部关闭后，InventoryEditor 下次 draw() 会检测到弹窗已不存在并自行 resetAll。
+void closeOpenPopups() {
+    if (!ImGui::GetCurrentContext()) return;
+    ImGuiContext& g = *GImGui;
+    if (g.OpenPopupStack.Size > 0) ImGui::ClosePopupToLevel(0, false);
+}
+} // namespace
 
 EditorWindow& EditorWindow::getInstance() {
     static EditorWindow instance;
@@ -29,36 +54,123 @@ EditorWindow& EditorWindow::getInstance() {
 }
 
 void EditorWindow::setOpen(bool open) {
-    mOpen = open;
     if (open) {
+        if (mOpen) {
+            // 已经打开（含正在播放关闭淡出 / 等待收尾帧）：取消关闭、保持打开；不重置地图视图
+            // （只有真正从关闭→打开才 resetView）
+            if (mClosing) {
+                float const elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - mCloseStart).count();
+                float const c       = std::clamp(elapsed / kCloseFadeSeconds, 0.0f, 1.0f);
+                mResumeT            = c * c * (3.0f - 2.0f * c); // 从当前淡出进度平滑淡回（与关闭淡出同一曲线）
+                mClosing            = false;
+                mCloseStart         = {};
+            }
+            mFlushClosePending = false; // 取消等待中的收尾帧
+            return;
+        }
+        mOpen       = true;
+        mClosing    = false;
+        mFlushClosePending = false;
+        mOpening    = true;
+        mResumeT    = 0.0f;
+        mCloseStart = {};
         MapView::getInstance().resetView();
+        return;
+    }
+
+    // 关闭请求（X / Esc / 快捷键共用）：动画开启时先播放淡出；动画关闭时立即关闭（与原行为一致）。
+    // 物品栏模态弹窗（InventoryEditor）必须在关闭时丢弃，否则会残留在 OpenPopupStack 挡住输入。
+    if (!mOpen || mClosing || mFlushClosePending) return;
+    InputHandler::cancelKeyCapture(); // 关闭时取消「更改快捷键」捕获（X 关闭路径同样生效）
+    bool const invWasOpen = inv::isOpen(); // 关闭前是否开着物品栏弹窗（决定动画关闭时是否需要收尾帧）
+    closeTransientEditors();
+    mResumeT = 0.0f;
+    if (UiTheme::getInstance().animPage()) {
+        mClosing    = true;
+        mOpening    = false;
+        mCloseStart = std::chrono::steady_clock::now();
+    } else if (invWasOpen) {
+        // 动画关闭但物品栏模态弹窗还开着：下一帧仍绘制页面内容（NbtTreeView/inv::draw 会真正关闭弹窗），
+        // 该帧结束后再真正关闭；视觉上仍是立即关闭（不淡出）。
+        mFlushClosePending = true;
+    } else {
+        finalizeClose();
     }
 }
 
+void EditorWindow::finalizeClose() {
+    mOpen              = false;
+    mClosing           = false;
+    mFlushClosePending = false;
+    mOpening           = false;
+    mResumeT           = 0.0f;
+    mMainScroll.cancel();
+    closeTransientEditors(); // 兜底：丢弃物品栏弹窗 / 自动补全状态（可重复调用）
+    InputHandler::cancelKeyCapture();
+    InputHandler::restoreMouseState(); // 鼠标状态在关闭真正完成时恢复（淡出期间仍保持打开状态）
+}
+
 void EditorWindow::draw() {
-    // 检测开关状态转换：点 X 的那一帧 Begin 返回 true，下一帧才走 early-return，
-    // 所以恢复鼠标状态必须在这里做（否则 X 关闭后光标残留）。
-    static bool s_wasOpen = false;
-    if (mOpen != s_wasOpen) {
-        if (!mOpen) {
-            InputHandler::restoreMouseState();
-        } else {
-            mOpenTime = static_cast<float>(ImGui::GetTime()); // 打开动画起点
-            // 内容区也做淡入（覆盖地图画布/子窗口等自绘内容；窗口框架由 style.Alpha 淡入）
-            mPageFade = UiTheme::getInstance().animPage() ? 0.0f : 1.0f;
-        }
-        s_wasOpen = mOpen;
+    UiTheme&    theme = UiTheme::getInstance();
+    float const now   = static_cast<float>(ImGui::GetTime());
+
+    if (!mOpen) {
+        smooth::gBlockScroll = false;
+        mMainVisiblePrev     = false;
+        return;
     }
 
-    if (!mOpen) return;
+    // 关闭淡出 / 收尾帧期间屏蔽所有平滑滚动（含页面内列表等子窗口）；函数结束 / 提前返回时由 guard 复位
+    struct ScrollBlockGuard {
+        ~ScrollBlockGuard() { smooth::gBlockScroll = false; }
+    } scrollBlockGuard;
+    bool const flushPendingAtStart = mFlushClosePending;
+    bool const closingAtStart      = mClosing || flushPendingAtStart;
+    smooth::gBlockScroll = closingAtStart;
+    if (closingAtStart) closeOpenPopups(); // 关闭 / 收尾帧：立即清掉弹窗，避免页面不再绘制后残留
+
+    // 打开动画起点：setOpen(true) 只置 mOpening，这里在渲染线程取 ImGui 时间
+    if (mOpening) {
+        mOpening  = false;
+        mOpenTime = now;
+        mPageFade = theme.animPage() ? 0.0f : 1.0f; // 内容区也做淡入（覆盖地图画布/子窗口等自绘内容；窗口框架由 style.Alpha 淡入）
+        mMainScroll.cancel();
+    }
+    // 关闭淡出中途被取消（M / 快捷键重新打开）：从当前淡出进度平滑淡回，样式 alpha 与内容前景层都连续
+    if (!mClosing && mResumeT > 0.0f) {
+        float const c = std::clamp(mResumeT, 0.0f, 1.0f);
+        float const t = 1.0f - std::cbrt(c); // 与打开淡入 / 页面淡入的 easeOutCubic 互逆
+        mOpenTime     = now - t * kOpenFadeSeconds;
+        mPageFade     = t;
+        mResumeT      = 0.0f;
+    }
+
+    // 关闭淡出：按真实时间计算进度（setOpen(false) 可能在游戏线程的事件回调里触发）
+    float closeT = 0.0f;
+    if (mClosing) {
+        if (!theme.animPage()) { // 淡出途中关闭动画：立即关闭（正常路径不会走到）
+            closeOpenPopups();
+            finalizeClose();
+            return;
+        }
+        float const elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - mCloseStart).count();
+        closeT = std::clamp(elapsed / kCloseFadeSeconds, 0.0f, 1.0f);
+        if (closeT >= 1.0f) {
+            closeOpenPopups();
+            finalizeClose();
+            return;
+        }
+    }
 
     ensureTabs();
 
-    // 窗口淡入动画（界面动画开启时约 0.20s；关闭时直接显示）
-    float const now    = static_cast<float>(ImGui::GetTime());
-    float       openA  = 1.0f;
-    if (UiTheme::getInstance().animPage()) {
-        float const t = std::clamp((now - mOpenTime) / 0.20f, 0.0f, 1.0f);
+    // 窗口淡入 / 淡出：动画开启时打开约 0.20s 淡入、关闭约 0.20s 淡出；动画关闭时直接到位
+    float const closeEase = closeT * closeT * (3.0f - 2.0f * closeT); // smoothstep
+    float       openA     = 1.0f;
+    if (mClosing) {
+        openA = 1.0f - closeEase;
+    } else if (theme.animPage()) {
+        float const t = std::clamp((now - mOpenTime) / kOpenFadeSeconds, 0.0f, 1.0f);
         openA         = 1.0f - std::pow(1.0f - t, 3.0f); // easeOutCubic
     }
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, openA);
@@ -80,7 +192,49 @@ void EditorWindow::draw() {
             ImGui::SetNextWindowSize(ImVec2(820, 600), ImGuiCond_FirstUseEver);
         }
     }
-    bool   visible    = ImGui::Begin("BediEditor - 世界编辑器", &mOpen, ImGuiWindowFlags_MenuBar);
+
+    // 主窗口内容平滑滚动（设置/关于等页面）：在 Begin 前决定本帧位置。
+    //  - 仅当上一帧滚轮落在主窗口自身（非列表等子窗口）时接管；地图画布上的滚轮只用于缩放（mMapCanvasHovered）。
+    //  - 关闭淡出 / 收尾帧中冻结滚动（hold），避免关闭期间内容跟着滚轮动。
+    {
+        if (closingAtStart) {
+            ImGuiIO& io    = ImGui::GetIO();
+            io.MouseWheel  = 0.0f;
+            io.MouseWheelH = 0.0f;
+        }
+        ImGuiIO const& io      = ImGui::GetIO();
+        bool const     blocked = smooth::wheelBlocked();
+        // excludeChildAreas=true：滚轮落在群系 / HSA 等子列表上时主窗口不接管（避免同时滚动）
+        if (closingAtStart) mMainScroll.preBegin(0.0f, true, true, true);
+        else mMainScroll.preBegin(io.MouseWheel, blocked, false, true);
+    }
+
+    // 用局部变量接 X：关闭统一走 setOpen(false)（动画开启时先淡出；mOpen 在淡出期间保持 true）
+    bool windowOpen = true;
+    bool visible    = ImGui::Begin("BediEditor - 世界编辑器", &windowOpen, ImGuiWindowFlags_MenuBar);
+    if (!windowOpen && !mClosing) setOpen(false); // 点 X：开始关闭淡出 / 立即关闭 / 收尾帧
+    mMainScroll.postBegin();
+    mMapCanvasHovered = false;
+
+    // 主窗口折叠（进入不可见的那一帧，只做一次）：关闭残留弹窗并丢弃依附于主窗口页面的物品栏弹窗与补全状态。
+    // 不每帧清理：主窗口折叠时独立窗口仍可正常使用（其下拉菜单 / 物品栏弹窗不应被反复关闭）。
+    if (!visible && mMainVisiblePrev) {
+        closeOpenPopups();
+        closeTransientEditors();
+    }
+    mMainVisiblePrev = visible;
+
+    // 点 X 可能在本帧刚开始淡出 / 收尾帧：同步屏蔽子列表的平滑滚动；关闭期间清空滚轮输入，
+    // 避免页面内列表 / NBT 树 / 地图等自绘内容在关闭中响应滚轮（交互已由 ImGuiItemFlags_Disabled 屏蔽）。
+    bool const blockNow = mClosing || mFlushClosePending;
+    smooth::gBlockScroll = blockNow;
+    if (blockNow) {
+        closeOpenPopups();
+        ImGuiIO& io     = ImGui::GetIO();
+        io.MouseWheel   = 0.0f;
+        io.MouseWheelH  = 0.0f;
+    }
+
     ImVec2 winGeomPos{}, winGeomSize{};
     if (visible) {
         winGeomPos  = ImGui::GetWindowPos();
@@ -89,8 +243,13 @@ void EditorWindow::draw() {
 
     // 主窗口不可见（折叠）时跳过本帧主窗口内容；独立页签窗口仍在下面继续绘制
     if (visible) {
+        bool const fadeClosing = blockNow;
+        // 关闭淡出 / 收尾帧期间屏蔽主窗口交互（X 在标题栏，重按会被忽略）。
+        // 用 ImGuiItemFlags_Disabled 而不是 BeginDisabled：后者会把样式 alpha 再乘 DisabledAlpha，导致淡出开头突然压暗。
+        if (fadeClosing) ImGui::PushItemFlag(ImGuiItemFlags_Disabled, true);
+
         if (ImGui::BeginMenuBar()) {
-            ImGui::TextUnformatted("BediEditor 1.8.1");
+            ImGui::TextUnformatted("BediEditor 1.9.0");
             ImGui::EndMenuBar();
         }
 
@@ -112,7 +271,7 @@ void EditorWindow::draw() {
                 ImGui::PopTextWrapPos();
                 ImGui::PopStyleColor();
                 ImGui::SameLine(std::max(startX, rightX - btnW));
-                if (ImGui::SmallButton("已重进/已重载")) ops::clearReloadHint();
+                if (ui::SmallButton("已重进/已重载")) ops::clearReloadHint();
                 ImGui::Separator();
             }
         }
@@ -121,17 +280,25 @@ void EditorWindow::draw() {
         drawNavBar();
         syncActivePage();
 
-        // 当前页面 + 页面切换淡入
+        // 当前页面 + 页面切换淡入（关闭淡出 / 收尾帧时不再叠加页面淡入）
         ImVec2 const contentTop = ImGui::GetCursorScreenPos();
         drawPage();
-        drawPageFadeOverlay(contentTop.x, contentTop.y);
+        if (!blockNow) drawPageFadeOverlay(contentTop.x, contentTop.y);
+
+        // 记录主窗口平滑滚动所需状态：仅主窗口自身悬停（不含子窗口 / 地图画布）才接管滚轮
+        bool const mainHovered = !blockNow && !mMapCanvasHovered
+                              && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+        mMainScroll.postContent(mainHovered, ImGui::GetScrollMaxY(), false); // 主窗口自身不登记为“子列表滚动区域”
+
+        if (fadeClosing) ImGui::PopItemFlag();
     }
 
     ImGui::End();
     ImGui::PopStyleVar();
 
-    // 主窗口位置/大小持久化：拖动/缩放后写入 ui.json（UiTheme::commit 带 600ms 防抖；关闭游戏时 flush 落盘）
-    if (visible && winGeomSize.x > 100.0f && winGeomSize.y > 100.0f) {
+    // 主窗口位置/大小持久化：拖动/缩放后写入 ui.json（UiTheme::commit 带 600ms 防抖；关闭游戏时 flush 落盘）。
+    // 关闭淡出 / 收尾帧期间不写，避免关闭中被拖动/缩放时覆盖已保存的几何；立即关闭时保持原行为（保存当前几何）。
+    if (visible && !blockNow && winGeomSize.x > 100.0f && winGeomSize.y > 100.0f) {
         UiTheme& geomTheme = UiTheme::getInstance();
         auto&    gs        = geomTheme.settings();
         bool const changed = !gs.winGeomSet
@@ -150,11 +317,35 @@ void EditorWindow::draw() {
     }
 
     // 独立页签窗口 + 前景层（拖动幽灵 / 合并收窗动画 / 提示）。主窗口折叠时独立窗口仍显示。
+    // 关闭淡出 / 收尾帧期间：独立窗口同样应用淡出 alpha 并屏蔽交互；随后由前景关闭遮罩统一盖住自绘内容。
     {
         TabManager::Style const st = tabStyle();
+        bool const blockDetached = mClosing || mFlushClosePending;
+        if (blockDetached) {
+            ImGui::PushStyleVar(ImGuiStyleVar_Alpha, openA);
+            ImGui::PushItemFlag(ImGuiItemFlags_Disabled, true);
+        }
         mTabs.drawDetachedWindows(st, [this](int page) { drawPageContent(page); });
         mTabs.drawOverlay(st);
+        if (blockDetached) {
+            ImGui::PopItemFlag();
+            ImGui::PopStyleVar();
+        }
         if (mTabs.takeDirty()) syncTabsSettings();
+
+        if (mClosing) {
+            drawCloseOverlay(closeEase, winGeomPos, winGeomSize);
+            float const elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - mCloseStart).count();
+            if (elapsed >= kCloseFadeSeconds) {
+                closeOpenPopups(); // 收尾：避免最后一帧内容又打开/残留弹窗
+                finalizeClose();
+            }
+        } else if (mFlushClosePending) {
+            // 动画关闭 + 物品栏弹窗收尾帧：本帧页面内容（含 NbtTreeView/inv::draw）已绘制，弹窗已关闭，现在真正关闭
+            closeOpenPopups();
+            mFlushClosePending = false;
+            finalizeClose();
+        }
     }
 }
 
@@ -253,6 +444,9 @@ void EditorWindow::syncActivePage() {
     if (ap == mPage) return;
     mPage     = ap;
     mPageFade = UiTheme::getInstance().animPage() ? 0.0f : 1.0f;
+    closeOpenPopups();       // 切页：关闭旧页残留的弹窗（物品栏模态窗 / 右键菜单 / 下拉框等）
+    closeTransientEditors(); // 切页：丢弃物品栏模态弹窗 / 自动补全浮层状态（它们依附于旧页的 NbtTreeView）
+    mMainScroll.cancel();    // 切换页面：中止上一页的平滑滚动，避免用旧页面的滚动量/最大滚动量
 }
 
 void EditorWindow::resetTabLayout() {
@@ -268,7 +462,7 @@ void EditorWindow::resetTabLayout() {
 
 void EditorWindow::drawPage() {
     if (mPage < 0) {
-        ImGui::TextDisabled("所有页签都已分离到独立窗口。把独立窗口的页签或标题栏拖回主窗口即可合并。");
+        ui::TextDisabled("所有页签都已分离到独立窗口。把独立窗口的页签或标题栏拖回主窗口即可合并。");
         return;
     }
     drawPageContent(mPage);
@@ -315,6 +509,31 @@ void EditorWindow::drawPageFadeOverlay(float topX, float topY) {
     dl->PushClipRect(oMin, oMax, true);
     dl->AddRectFilled(oMin, oMax, ImGui::GetColorU32(bg));
     dl->PopClipRect();
+}
+
+// 关闭淡出：前景层用窗口背景色（随 closeEase 0→1 增加 alpha）盖住主窗口与独立窗口——地图画布、预览框等
+// 自绘内容不受 ImGui style.Alpha 影响，必须由前景层覆盖；窗口框架 / 标题栏 / 控件由 style.Alpha 淡出。
+// 到达 1 时由调用方 finalizeClose() 收尾（mOpen=false、恢复鼠标状态）。
+void EditorWindow::drawCloseOverlay(float alpha, ImVec2 mainPos, ImVec2 mainSize) {
+    if (alpha <= 0.0f) return;
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    if (!dl) return;
+
+    ImVec4 bg = ImGui::GetStyleColorVec4(ImGuiCol_WindowBg);
+    bg.w *= alpha;
+    ImU32 const col      = ImGui::GetColorU32(bg);
+    float const rounding = ImGui::GetStyle().WindowRounding;
+    if (mainSize.x > 1.0f && mainSize.y > 1.0f) {
+        dl->AddRectFilled(mainPos, ImVec2(mainPos.x + mainSize.x, mainPos.y + mainSize.y), col, rounding);
+    }
+    // 独立窗口同样覆盖（其页面内容也可能是自绘地图）；合并 / 拖动幽灵已由 drawOverlay 绘制，在这之后统一盖住
+    for (int page = 0; page < mTabs.pageCount(); ++page) {
+        if (!mTabs.isDetached(page)) continue;
+        TabManager::Rect const r = mTabs.detachedWindowRect(page);
+        if (r.x1 - r.x0 > 1.0f && r.y1 - r.y0 > 1.0f) {
+            dl->AddRectFilled(ImVec2(r.x0, r.y0), ImVec2(r.x1, r.y1), col, rounding);
+        }
+    }
 }
 
 void EditorWindow::drawNavBar() {
@@ -503,57 +722,57 @@ void EditorWindow::drawMapTab() {
     char const* const panBtn     = swapMapBtn ? "右键" : "左键";
 
     bool follow = map.follow();
-    if (ImGui::Checkbox("跟随玩家", &follow)) map.setFollow(follow);
+    if (ui::Checkbox("跟随玩家", &follow)) map.setFollow(follow);
     ImGui::SameLine();
-    if (ImGui::Button("回到玩家")) map.resetView();
+    if (ui::Button("回到玩家")) map.resetView();
     ImGui::SameLine();
-    if (ImGui::Button("刷新地图")) map.requestFullRescan();
+    if (ui::Button("刷新地图")) map.requestFullRescan();
     ImGui::SameLine();
-    if (ImGui::Button("准星方块")) map.selectCrosshairBlock();
+    if (ui::Button("准星方块")) map.selectCrosshairBlock();
     ImGui::SameLine();
-    if (ImGui::Button("清除选区")) map.clearSelection();
+    if (ui::Button("清除选区")) map.clearSelection();
     ImGui::SameLine();
     {
         int const multiN = map.multiCount();
         if (multiN > 0) {
             char lbl[40];
             std::snprintf(lbl, sizeof(lbl), "清除多选 (%d)", multiN);
-            if (ImGui::Button(lbl)) map.clearMulti();
+            if (ui::Button(lbl)) map.clearMulti();
             hints::tipLast("一键清除地图上全部橙色多选方块（Ctrl+右键单击切换 / Ctrl+右键拖动连续多选；用于批量加 HSA 刷怪点）");
         } else {
             ImGui::BeginDisabled();
-            ImGui::Button("清除多选");
+            ui::Button("清除多选");
             ImGui::EndDisabled();
             hints::tipLast("当前没有多选方块：在地图上 Ctrl+右键单击切换、Ctrl+右键拖动连续添加（橙色点），再点此按钮一键清除");
         }
     }
     ImGui::SameLine();
-    ImGui::Text("缩放: %.1f px/方块", map.zoom());
+    ui::Text("缩放: %.1f px/方块", map.zoom());
 
-    // 显示开关 + 选区模式 + 操作提示
+    // 显示开关 + 选区模式 + 操作提示（按钮/复选框自动换行）
     {
         bool grid = map.showGrid();
-        if (ImGui::Checkbox("网格", &grid)) map.setShowGrid(grid);
+        if (ui::Checkbox("网格", &grid)) map.setShowGrid(grid);
         ImGui::SameLine();
         bool coords = map.showCoords();
-        if (ImGui::Checkbox("坐标", &coords)) map.setShowCoords(coords);
+        if (ui::Checkbox("坐标", &coords)) map.setShowCoords(coords);
         ImGui::SameLine();
         bool bio = map.showBiomeColors();
-        if (ImGui::Checkbox("群系着色", &bio)) map.setShowBiomeColors(bio);
+        if (ui::Checkbox("群系着色", &bio)) map.setShowBiomeColors(bio);
         ImGui::SameLine();
         bool loadRng = map.showLoadRange();
-        if (ImGui::Checkbox("加载范围", &loadRng)) map.setShowLoadRange(loadRng);
+        if (ui::Checkbox("加载范围", &loadRng)) map.setShowLoadRange(loadRng);
         hints::tipLast(
             "在地图上标出玩家可加载 / 可编辑的区块（服务端已加载，以玩家为中心；范围随玩家位置与模拟/渲染距离设置变化，参考 MCWiki）。\n"
             "范围外区块无法修改群系；仅按实际已加载区块标出，不做任何内存强制加载/覆写。"
         );
         ImGui::SameLine();
-        ImGui::TextDisabled("选区模式:");
+        ui::TextDisabled("选区模式:");
         auto modeBtn = [&](char const* label, MapView::SelMode m) {
             ImGui::SameLine();
             bool const active = map.selMode() == m;
             if (active) UiTheme::pushAccentButton();
-            if (ImGui::Button(label)) map.setSelMode(m);
+            if (ui::Button(label)) map.setSelMode(m);
             if (active) UiTheme::popAccentButton();
         };
         modeBtn("新建", MapView::SelMode::Replace);
@@ -569,7 +788,7 @@ void EditorWindow::drawMapTab() {
                 "Ctrl+Shift/Alt+%s按住选区拖动移动选区 · %s拖动平移 · 滚轮缩放",
                 selBtn, selBtn, selBtn, selBtn, selBtn, panBtn
             );
-            ImGui::TextDisabled("%s", hint);
+            ui::TextDisabled("%s", hint);
         } else {
             ImGui::SameLine();
             char hint[768];
@@ -583,6 +802,7 @@ void EditorWindow::drawMapTab() {
                 "（设置「地图操作」可左右键互换，仅地图内生效）",
                 panBtn, selBtn, selBtn, selBtn, selBtn, selBtn, selBtn, selBtn
             );
+            ui::wrapIfNeeded(ImGui::CalcTextSize("(?)").x + 4.0f);
             hints::hintIcon(hint, "##mapMouseHint");
         }
     }
@@ -594,15 +814,15 @@ void EditorWindow::drawMapTab() {
     if (sel.valid) {
         int const blocks = map.selectionBlocks();
         if (blocks >= 0) {
-            ImGui::Text("选区（%s）：%d 格   X %d .. %d   Z %d .. %d", modeName, blocks, sel.x1, sel.x2, sel.z1, sel.z2);
+            ui::Text("选区（%s）：%d 格   X %d .. %d   Z %d .. %d", modeName, blocks, sel.x1, sel.x2, sel.z1, sel.z2);
         } else {
-            ImGui::Text("选区（%s）：X %d .. %d   Z %d .. %d（区域较大）", modeName, sel.x1, sel.x2, sel.z1, sel.z2);
+            ui::Text("选区（%s）：X %d .. %d   Z %d .. %d（区域较大）", modeName, sel.x1, sel.x2, sel.z1, sel.z2);
         }
     } else {
         if (hints::inlineDesc()) {
-            ImGui::TextDisabled("尚未选区：%s拖动框选（当前模式「%s」，Shift 临时加选 / Alt 临时减选）；Ctrl+%s单击切换多选 / 拖动连续多选方块（橙色点）；双击%s选整区块；Ctrl+Shift/Alt+%s按住选区拖动可移动选区；加选框用加选模式 / Shift+%s拖动 / Ctrl+Shift+%s拖动（未按在选区上）；详见「关于」。", selBtn, modeName, selBtn, selBtn, selBtn, selBtn, selBtn);
+            ui::TextDisabled("尚未选区：%s拖动框选（当前模式「%s」，Shift 临时加选 / Alt 临时减选）；Ctrl+%s单击切换多选 / 拖动连续多选方块（橙色点）；双击%s选整区块；Ctrl+Shift/Alt+%s按住选区拖动可移动选区；加选框用加选模式 / Shift+%s拖动 / Ctrl+Shift+%s拖动（未按在选区上）；详见「关于」。", selBtn, modeName, selBtn, selBtn, selBtn, selBtn, selBtn);
         } else {
-            ImGui::TextDisabled("尚未选区");
+            ui::TextDisabled("尚未选区");
             char tip[480];
             std::snprintf(
                 tip,
@@ -626,6 +846,7 @@ void EditorWindow::drawMapTab() {
     ImGui::InvisibleButton("##mapCanvas", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
     ImVec2 canvasMax(canvasMin.x + size.x, canvasMin.y + size.y);
     bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+    mMapCanvasHovered = hovered; // 地图画布滚轮只缩放地图，不滚主窗口
 
     map.drawCanvas(canvasMin, canvasMax, hovered);
 }
@@ -635,7 +856,7 @@ void EditorWindow::drawInspectorTab() {
 }
 
 void EditorWindow::drawAboutTab() {
-    ImGui::TextUnformatted("BediEditor 1.7.0");
+    ImGui::TextUnformatted("BediEditor 1.9.0");
     ImGui::TextUnformatted("游戏内世界编辑器（LeviLamina Client），功能对齐 BedrockMap。");
     ImGui::Separator();
 
@@ -643,7 +864,8 @@ void EditorWindow::drawAboutTab() {
         ImGui::TextWrapped(
             "「设置」页：深色 / 浅色模式（切换时整套配色约 0.25s 平滑渐变）、主题颜色（8 个预设 + 自定义取色，切换同样渐变）、"
             "字体大小（14–24 px，默认 18，松手后重建微软雅黑字体图集）、背景不透明度（30%%–100%%，作用于窗口 / 面板 / 弹窗 / 标题栏）、"
-            "顶部导航栏样式（胶囊导航 / 经典页签）、重置导航栏布局、地图左右键互换（仅地图内）、页面描述模式（保留文字描述 / 精简为悬停提示）、提示框背景不透明度、群系列表高度、界面动画。"
+            "顶部导航栏样式（胶囊导航 / 经典页签）、重置导航栏布局、地图左右键互换（仅地图内）、地图光标大小（50%%–200%%，默认 100%%，实时预览）、"
+            "页面描述模式（保留文字描述 / 精简为悬停提示）、提示框背景不透明度、群系列表高度、界面动画。"
             "设置即时生效并自动保存到 mods/BediEditor/ui.json。"
             "主窗口位置 / 大小、经典页签顺序与独立窗口布局也会随 ui.json 保存：关闭游戏重开后恢复到上次的位置和大小（换分辨率时自动钳制到屏幕可见范围内）；主窗口可拖标题栏移动、拖右下角调整大小。"
         );
@@ -652,8 +874,25 @@ void EditorWindow::drawAboutTab() {
             "“提示框背景不透明度”只影响悬停提示框（30%%–100%%，默认 96%%），不影响右键菜单/弹窗。切到「保留文字描述」则恢复原内联说明样式。"
         );
         ImGui::TextWrapped(
-            "界面动画：可逐项开关——主题/主题色渐变、页面/窗口淡入与分离/合并动画、导航胶囊滑动与页签拖动滑动、地图平滑缩放/跟随、选框流动虚线、「已修改」闪烁提示、NBT 树平滑滚动；"
+            "界面动画：可逐项开关——主题/主题色渐变、页面/窗口淡入淡出与分离/合并动画、导航胶囊滑动与页签拖动滑动、地图平滑缩放/跟随、选框流动虚线、「已修改」闪烁提示、界面平滑滚动（列表 / 设置页 / NBT 树）；"
             "总开关关闭时全部动画关闭（各分项状态保留）。"
+        );
+        ImGui::TextWrapped(
+            "关闭淡出：点 X / 按 Esc / 按打开关闭快捷键关闭编辑器时，约 0.20s 淡出（受「页面 / 窗口淡入淡出」开关控制）：窗口控件与独立窗口由样式 alpha 淡出，"
+            "地图画布 / 预览等自绘内容由前景窗口背景色遮罩淡出；淡出期间仍视为打开（鼠标保持捕获、游戏输入被屏蔽、界面交互被禁用），结束后才恢复鼠标状态。"
+            "淡出中按开关会取消关闭并平滑淡回（不重置地图视图）；Esc 在淡出中忽略；关闭动画关闭时立即关闭（与原行为一致）。"
+        );
+        ImGui::TextWrapped(
+            "界面平滑滚动：设置 / 关于等主窗口内容、群系列表、HSA 读取列表、HSA 扫描结果列表、NBT 树均以 1-exp(-dt*14) 缓动滚动；滚轮落在列表上时只滚动该列表，不会同时滚动主窗口；"
+            "按住左键（拖滚动条 / 点条目 / 框选）或文本输入中 / 弹窗打开时让位给原生滚动；关闭「界面平滑滚动」后恢复原生滚动。独立窗口（经典页签拖出）内的页面内容使用原生滚动（页面内的群系 / HSA 列表仍为平滑滚动）。"
+        );
+        ImGui::TextWrapped(
+            "地图光标：设置 → 地图光标可调「选区光标大小」50%%–200%%（默认 100%%、步进 5%%），下方实时预览选区 / 加选 / 减选 / 移动四种光标；"
+            "只影响地图画布上的自绘选区光标，不影响系统鼠标指针、按钮或其他控件。地图上拖动选区时的 1.08× 高亮放大会与设置值相乘，热点始终锚定在鼠标处。"
+        );
+        ImGui::TextWrapped(
+            "窄窗口自适应：按钮 / 复选框 / 下拉框 / 滑块 / 输入框 / 说明文字在放不下时自动换行（按钮行可跨行排列）；过长的按钮标签已缩短并保留悬停提示；"
+            "约 520 px 宽的窗口下主要控件仍可操作，不再被右侧边框遮挡。HSA 区的目标方块输入、快捷添加按钮等已拆成独立行，HSA 区域列表的坐标/类型/删除也会自动换行。"
         );
         ImGui::TextWrapped(
             "顶部导航栏：胶囊导航为圆角轨道 + 主题色胶囊高亮（高亮胶囊会滑动到新位置），保持原行为：点击或按住鼠标左右拖动切换页面，"
@@ -663,7 +902,7 @@ void EditorWindow::drawAboutTab() {
             "拖动中页签以半透明幽灵跟随光标并提示「新建窗口 / 合并回主窗口」；独立窗口始终显示在主窗口之上（不会被主窗口盖住找不到），点 X / 「合并回主窗口」/ 拖标题栏均可收回。"
 "独立窗口里的下拉菜单（如 HSA 新增类型）等弹层始终显示在最前，不会被其他独立窗口盖住，可正常点选。"
             "经典页签模式下拖动主窗口时，页签随窗口整体平移、不再左右晃动/回弹（导航横向动画仅用于页签重排/让位，窗口拖动期间冻结相对动画）。"
-            "切到胶囊导航时，所有独立窗口会自动合并回主窗口；胶囊导航按住某项时该项会轻微放大（约 +10% 宽、上下 +2.4px，带平滑动画，受「导航胶囊滑动 / 页签滑动」开关控制）。"
+            "切到胶囊导航时，所有独立窗口会自动合并回主窗口；胶囊导航按住某项时该项会轻微放大（约 +10%% 宽、上下 +2.4px，带平滑动画，受「导航胶囊滑动 / 页签滑动」开关控制）。"
             "「设置 → 顶部导航栏 → 重置导航栏布局」：恢复原始顺序（地图 方块信息 实体 玩家 结构 区块 群系 设置 关于）、合并所有独立窗口、回到地图页，并清除已保存的页签布局。"
             "页面切换时内容区域淡入（约 0.18s），不会瞬间硬切。"
         );
@@ -701,11 +940,12 @@ void EditorWindow::drawAboutTab() {
             "鼠标（默认）：左键拖动 = 平移地图；滚轮 = 以鼠标为中心缩放；右键点方块 = 选中（黄框）；"
             "地图选区光标：普通选区=十字准星；加选区（Shift/加选模式等）=右下带 + 的十字；减选区（Alt/减选模式等）=右下带 − 的十字；"
             "移动选区（Ctrl+Shift / Ctrl+Alt 拖选区）=指针+右下虚线选框（矢量绘制，带白色描边，拖动时放大并高亮）。"
+            "四种光标大小可在设置 → 地图光标调整（50%%–200%%，默认 100%%）并实时预览。"
             "右键双击 = 快速选中该方块所在整个区块（16×16）；Ctrl+右键单击 = 切换一个多选方块（橙色标记，用于批量加 HSA 刷怪点）；"
             "Ctrl+右键拖动 = 连续多选方块（沿拖动路径添加橙色点，不再加选框；单击已有点可取消）。"
             "需要加选框时用：加选模式 / Shift+右键拖动，或 Ctrl+Shift+右键拖动（未按在选区上）；Ctrl+Alt+右键拖动（未按在选区上）= 减选框。"
             "地图工具栏有「清除选区」与「清除多选（N）」（一键清除全部橙色多选方块；区块页 HSA 区也有「清除多选」）。"
-            "「设置 → 地图操作 → 左右键功能互换（仅地图内）」开启后：左键 = 选取/框选/移动选区，右键拖动 = 平移地图（组合键不变；仅地图画布内生效）。"
+            "「设置 → 地图操作 → 地图内左右键互换」开启后：左键 = 选取/框选/移动选区，右键拖动 = 平移地图（组合键不变；仅地图画布内生效）。"
         );
         ImGui::TextWrapped(
             "选区移动：按住 Ctrl+Shift 或 Ctrl+Alt，在选择键（默认右键）按住选区内部或轮廓拖动 → 整个选区按整格平移，不改变形状（加选/减选构成的多边形、带洞区域会一起移动）；"
@@ -735,26 +975,27 @@ void EditorWindow::drawAboutTab() {
             "刷新点规则（实测）：取盒子中心 X/Z 那一列、在盒子 Y 范围内最高的可生成位置的西北角（女巫需要 2×2×2 空间且下方有可站方块）。"
             "因此盒子 Y 必须包含刷新点上方至少 2 格，且不能把更高的可站平台圈进来；刷新点的 X/Z = 盒子中心。"
         );
+        ImGui::PushTextWrapPos(0.0f); // 长条目自动换行，避免被窗口右侧截断
         ImGui::BulletText(
-            "「在选中方块位置新增 HSA」：刷新点 = 选中方块上方 Y偏移 格（默认 +1，即方块顶面西北角），"
+            "「在选中方块加 HSA」：刷新点 = 选中方块上方 Y偏移 格（默认 +1，即方块顶面西北角），"
             "盒子为边长 2×半宽（默认 8 → 16×16×16）的立方体、以刷新点为中心；Y偏移 / 半宽可调。"
         );
         ImGui::BulletText(
             "「重复添加 HSA」：不勾选（默认）时先替换（清空）目标区块原有 HSA 再添加本次 HSA；勾选时保留原有 HSA、直接原地追加，"
-            "允许完全相同/重复的盒子叠加（HSA 可在原地叠加，读取列表与 CoralFans 等工具可看到多个）。该开关对「在选中方块位置新增」"
-            "「批量添加 HSA 到地图多选的方块」「批量：给选区覆盖的区块加整区块 HSA」均生效；区块粘贴仍按原规则替换目标 HSA。"
+            "允许完全相同/重复的盒子叠加（HSA 可在原地叠加，读取列表与 CoralFans 等工具可看到多个）。该开关对「在选中方块加 HSA」"
+            "「多选方块批量加 HSA」「整区块批量 HSA」均生效；区块粘贴仍按原规则替换目标 HSA。"
         );
         ImGui::BulletText(
-            "「批量：给选区覆盖的区块加整区块 HSA」：X/Z 满区块、刷新点 = 区块中心列地表上方一格、Y 以刷新点为中心 ±半宽；"
+            "「整区块批量 HSA」：X/Z 满区块、刷新点 = 区块中心列地表上方一格、Y 以刷新点为中心 ±半宽；"
             "按「重复添加 HSA」决定替换该区块原有 HSA 还是保留并原地追加（允许重复）。"
         );
         ImGui::BulletText(
-            "地图 Ctrl+右键可多选方块（橙色标记，再点同一方块取消），「批量添加 HSA 到地图多选的方块」按当前类型 / 半宽 / Y偏移"
+            "地图 Ctrl+右键可多选方块（橙色标记，再点同一方块取消），「多选方块批量加 HSA」按当前类型 / 半宽 / Y偏移"
             "一次给多个位置加刷新点（按区块分组；不勾选「重复添加 HSA」时先替换各区块原有 HSA，勾选时保留并原地追加）。"
 "下界（dim=1）多选的 Y 取「玩家当前高度向下的可见顶面」（见下方下界说明），不再选到屋顶基岩/天花板或越界高度。"
         );
         ImGui::BulletText(
-            "「快捷添加（给选中区域同一种方块上方加 HSA）」：在选区每列取与地图同层的可见顶面方块（主世界=高度图地表；下界=从玩家所在层向下第一个可见方块），"
+            "「快捷添加 HSA（目标方块上方）」：在选区每列取与地图同层的可见顶面方块（主世界=高度图地表；下界=从玩家所在层向下第一个可见方块），"
             "若顶面方块 Name == 目标方块，则在其上方 Y偏移 格加刷新点。目标方块可改（输入方块 Name，如 minecraft:gold_block 金块），也可点「恢复默认方块」："
             "下界要塞=下界砖块(minecraft:nether_brick)、女巫小屋=云杉木板(minecraft:spruce_planks)、海底神殿=海晶石(minecraft:prismarine)、"
             "掠夺者前哨站=白桦木板(minecraft:birch_planks)；切换新增类型自动带出对应默认。只修改匹配到目标方块的区块（未匹配区块原有 HSA 不动）；按「重复添加 HSA」替换或原地追加；单次最多 4096 个匹配列。"
@@ -767,6 +1008,7 @@ void EditorWindow::drawAboutTab() {
             "复制 / 粘贴区块默认同时复制 HSA：按区块内相对坐标搬到目标区块、替换目标原有 HSA（可取消「粘贴时同时复制 HSA」）；"
             "旧剪贴板文件无 HSA 信息时不改动目标 HSA；剪贴板文件 .bedichunk 也包含 HSA。"
         );
+        ImGui::PopTextWrapPos();
         ImGui::TextWrapped(
             "限制与生效：整区块批量加 HSA、区块复制 / 粘贴、结构导出 / 导入需要对应区块已在服务端加载（约玩家周围 10 区块）；"
             "单点 / 多点加 HSA 只写 DB、不要求区块已加载。HSA 写入后重载区块或重进游戏生效（写入成功后编辑器顶部会显示"
@@ -794,7 +1036,7 @@ ImGui::TextWrapped(
     if (ImGui::CollapsingHeader("群系编辑", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::TextWrapped(
             "「群系」页：地图右键选方块自动显示当前群系（也可点「重新读取」）；群系列表带中文译名（参照 MCWiki「生物群系/ID/基岩版」，显示为「中文名 + 英文 ID」），"
-            "可按中文名 / 英文名 / id 搜索，选中后显示「中文名 (英文)（id）」；框选区域后点「将选区群系改为目标群系」，把选区内每一列的整列群系（所有 Y）改为目标群系"
+            "可按中文名 / 英文名 / id 搜索，选中后显示「中文名 (英文)（id）」；框选区域后点「将选区改为目标群系」，把选区内每一列的整列群系（所有 Y）改为目标群系"
             "（与 BedrockMap 的 set biome 一致，洞穴等 3D 群系也会一起改）。"
         );
         ImGui::TextWrapped(
@@ -872,7 +1114,7 @@ ImGui::TextWrapped(
             "参考：bedrock-dev/BedrockMap（功能与格式）、bedrock-level（LevelDB / HSA / mcstructure 格式）、"
             "CoralFans-Dev/CoralMap（DX11 / ImGui 接入，CC0）、LeviLamina（加载器）；"
             "NBT 标签中文注解参考 Minecraft Wiki《基岩版存档格式》（实体格式 / 方块实体格式 / 物品格式）。"
-            "BediEditor 1.7.0，MIT 许可。"
+            "BediEditor 1.9.0，MIT 许可。"
         );
     }
 }

@@ -1,4 +1,7 @@
 ﻿#include "ui/NbtTreeView.h"
+#include "ui/InventoryEditor.h"
+#include "ui/NameSuggest.h"
+#include "ui/UiLayout.h"
 
 #include "diag/Log.h"
 #include "ui/UiHints.h"
@@ -29,6 +32,13 @@
 namespace bedieditor {
 
 namespace {
+
+// 是否存在“位于当前绘制层级之上”的弹窗：普通 NBT 页里自身右键菜单/模态算；嵌入物品栏模态内的 tag 树
+// （BeginPopupStack 已含外层模态）只把模态之上的嵌套弹窗算作打开，避免模态本身被误判而禁用右键/滚轮。
+bool hasPopupAboveCurrentBegin() {
+    ImGuiContext& g = *GImGui;
+    return g.OpenPopupStack.Size > g.BeginPopupStack.Size;
+}
 
 
 
@@ -250,8 +260,10 @@ bool parseSnippetJson(
     std::string&       nameOut,
     std::string&       descOut,
     std::string&       snbtOut,
+    bool&              rootOut,
     std::string&       errOut
 ) {
+    rootOut = false;
     try {
         nlohmann::json j = nlohmann::json::parse(text);
         if (!j.is_object()) {
@@ -274,6 +286,8 @@ bool parseSnippetJson(
             return false;
         }
         snbtOut = itSnbt->get<std::string>();
+        auto itRoot = j.find("root");
+        if (itRoot != j.end() && itRoot->is_boolean()) rootOut = itRoot->get<bool>();
         return true;
     } catch (std::exception const& e) {
         errOut = utf8Truncate(std::string("JSON 解析失败：") + e.what(), 180);
@@ -470,6 +484,7 @@ std::string parentPathOf(std::string const& path) {
 }
 
 bool NbtTreeView::loadFromSnbt(std::string_view snbt) {
+    if (!mEmbedded) inv::close();
     auto parsed = CompoundTag::fromSnbt(snbt);
     if (!parsed) {
         mLoaded = false;
@@ -509,6 +524,7 @@ std::string NbtTreeView::toSnbt() const {
 }
 
 void NbtTreeView::clear() {
+    if (!mEmbedded) inv::close();
     mRoot = CompoundTag{};
     mLoaded = false;
     mDirty = false;
@@ -769,6 +785,7 @@ void NbtTreeView::popUndo() {
 }
 
 void NbtTreeView::restoreSnapshot(CompoundTag const& root) {
+    if (!mEmbedded) inv::close();
     mRoot = root;
     mBufs.clear();
     mSelected.clear();
@@ -1306,12 +1323,13 @@ bool NbtTreeView::doAddChild() {
 
 void NbtTreeView::openExportModal() {
     mExportError.clear();
+    mExportRootMode = mSelected.find("") != mSelected.end();
     std::time_t t = std::time(nullptr);
     std::tm     tm{};
     localtime_s(&tm, &t);
     char stamp[32] = {};
     std::strftime(stamp, sizeof(stamp), "%Y%m%d_%H%M%S", &tm);
-    std::snprintf(mExportName, sizeof(mExportName), "snippet_%s", stamp);
+    std::snprintf(mExportName, sizeof(mExportName), "%s_%s", mExportRootMode ? "root" : "snippet", stamp);
     mExportDesc[0] = 0;
     ImGui::OpenPopup("##nbtExport");
 }
@@ -1338,41 +1356,48 @@ bool NbtTreeView::doExportSnippet() {
         return false;
     }
 
-    // 1) 收集选中节点 -> 一个 CompoundTag（name -> value）
-    CompoundTag out;
+    // 1) 生成要导出的 Compound：根标签 = 整个 mRoot（无名称）；普通片段 = 选中节点包成 CompoundTag
+    bool const  rootExport = mExportRootMode || (mSelected.find("") != mSelected.end());
+    std::string snbt;
     size_t      count = 0;
-    for (auto const& path : orderedSelection(false)) {
-        NodeRef ref = resolvePath(path);
-        if (!ref.valid() || ref.root) continue;
-        std::string key;
-        CompoundTagVariant value;
-        if (ref.var) {
-            key   = ref.key;
-            value = *ref.var;
-        } else if (ref.elem) {
-            key   = "#" + std::to_string(ref.index);
-            value = CompoundTagVariant(*ref.elem);
-        } else {
-            continue;
+    if (rootExport) {
+        snbt  = mRoot.toSnbt(SnbtFormat::Jsonify);
+        count = 1;
+    } else {
+        CompoundTag out;
+        for (auto const& path : orderedSelection(false)) {
+            NodeRef ref = resolvePath(path);
+            if (!ref.valid() || ref.root) continue;
+            std::string key;
+            CompoundTagVariant value;
+            if (ref.var) {
+                key   = ref.key;
+                value = *ref.var;
+            } else if (ref.elem) {
+                key   = "#" + std::to_string(ref.index);
+                value = CompoundTagVariant(*ref.elem);
+            } else {
+                continue;
+            }
+            if (key.empty()) key = "node";
+            if (out.contains(key)) {
+                int n = 2;
+                while (out.contains(key + "_" + std::to_string(n))) ++n;
+                key += "_" + std::to_string(n);
+            }
+            out[key] = std::move(value);
+            ++count;
         }
-        if (key.empty()) key = "node";
-        if (out.contains(key)) {
-            int n = 2;
-            while (out.contains(key + "_" + std::to_string(n))) ++n;
-            key += "_" + std::to_string(n);
+        if (count == 0) {
+            mExportError = "导出失败：没有可导出的选中节点";
+            warn(mExportError);
+            return false;
         }
-        out[key] = std::move(value);
-        ++count;
-    }
-    if (count == 0) {
-        mExportError = "导出失败：没有可导出的选中节点";
-        warn(mExportError);
-        return false;
+        snbt = out.toSnbt(SnbtFormat::Jsonify);
     }
 
-    // 2) 生成 SNBT 并校验能解析回来
-    std::string const snbt = out.toSnbt(SnbtFormat::Jsonify);
-    auto const        check = CompoundTag::fromSnbt(snbt);
+    // 2) 校验生成的 SNBT 能解析回来
+    auto const check = CompoundTag::fromSnbt(snbt);
     if (!check) {
         mExportError = "导出失败：生成的 SNBT 无法解析回来（已取消写文件）";
         warn(mExportError);
@@ -1387,6 +1412,7 @@ bool NbtTreeView::doExportSnippet() {
         j["description"] = desc;
         j["snbt"]        = snbt;
         j["version"]     = 1;
+        j["root"]        = rootExport;
         text             = j.dump(2, ' ', false, nlohmann::json::error_handler_t::replace);
     } catch (std::exception const& e) {
         mExportError = std::string("导出失败：JSON 序列化出错：") + e.what();
@@ -1429,7 +1455,11 @@ bool NbtTreeView::doExportSnippet() {
     }
 
     scanSnippets();
-    info("已导出片段「" + name + "」（" + std::to_string(count) + " 个节点）→ snippets/" + stem + ".json");
+    if (rootExport) {
+        info("已导出根标签（Compound，无名称）→ snippets/" + stem + ".json；导入时需填写标签名");
+    } else {
+        info("已导出片段「" + name + "」（" + std::to_string(count) + " 个节点）→ snippets/" + stem + ".json");
+    }
     return true;
 }
 
@@ -1448,8 +1478,14 @@ bool NbtTreeView::doImportSnippet(SnippetEntry const& entry) {
     std::string desc;
     std::string snbt;
     std::string parseErr;
-    if (!parseSnippetJson(text, entry.name, name, desc, snbt, parseErr)) {
+    bool rootFlag = false;
+    if (!parseSnippetJson(text, entry.name, name, desc, snbt, rootFlag, parseErr)) {
         mImportError = "导入失败：" + parseErr;
+        warn(mImportError);
+        return false;
+    }
+    if (rootFlag || entry.root) {
+        mImportError = "这是根标签片段（无名称 Compound）：请用「导入根标签…」按钮并填写标签名";
         warn(mImportError);
         return false;
     }
@@ -1488,6 +1524,59 @@ bool NbtTreeView::doImportSnippet(SnippetEntry const& entry) {
     return true;
 }
 
+bool NbtTreeView::beginImportRoot(SnippetEntry const& entry) {
+    mImportError.clear();
+    auto parsed = CompoundTag::fromSnbt(entry.snbt);
+    if (!parsed) {
+        mImportError = "导入失败：根标签 SNBT 解析失败";
+        return false;
+    }
+    std::string why;
+    PasteDest   dest;
+    if (!resolvePasteDest(mCtxPath, dest, why) || !dest.comp) {
+        mImportError = "导入失败：目标不是 Compound（" + why + "）";
+        return false;
+    }
+    mImportRootTag        = std::move(*parsed);
+    mImportRootTarget     = dest.comp;
+    mImportRootTargetDesc = dest.desc.empty() ? "根 Compound" : dest.desc;
+    mImportRootName[0]    = 0;
+    mImportRootError.clear();
+    mImportRootFromSnippet = true;
+    mRequestImportRootName = true;
+    return true;
+}
+
+bool NbtTreeView::doImportRootNamed() {
+    mImportRootError.clear();
+    if (!mImportRootTarget) {
+        mImportRootError = "导入失败：目标已失效，请关闭后重新导入";
+        return false;
+    }
+    std::string const name = trimCopy(std::string(mImportRootName));
+    if (name.empty()) {
+        mImportRootError = "标签名不能为空（根 Compound 没有名称，导入时必须命名）";
+        return false;
+    }
+    if (name.find('/') != std::string::npos) {
+        mImportRootError = "标签名不能包含 /（会破坏树路径显示）";
+        return false;
+    }
+    bool const existed = mImportRootTarget->mTags.find(name) != mImportRootTarget->mTags.end();
+    pushUndo("导入根标签");
+    (*mImportRootTarget)[name] = CompoundTagVariant(mImportRootTag);
+    mBufs.clear();
+    pruneSelection();
+    markDirty();
+    mImportRootTag    = CompoundTag{};
+    mImportRootTarget = nullptr;
+    mImportRootTargetDesc.clear();
+    mImportRootError.clear();
+    if (existed) info("已导入根标签为子标签「" + name + "」（覆盖同名旧值；Ctrl+Z 可撤销）");
+    else info("已导入根标签为子标签「" + name + "」（Compound；Ctrl+Z 可撤销）");
+    return true;
+}
+
 void NbtTreeView::scanSnippets() {
     mSnippets.clear();
     auto const dir = snippetsDir();
@@ -1519,7 +1608,7 @@ void NbtTreeView::scanSnippets() {
                     std::string snbt;
                     std::string err;
                     std::string const fallbackName = e.name;
-                    if (!parseSnippetJson(text, fallbackName, e.name, e.description, snbt, err)) {
+                    if (!parseSnippetJson(text, fallbackName, e.name, e.description, snbt, e.root, err)) {
                         e.error = err;
                     } else {
                         e.snbt = std::move(snbt);
@@ -1631,23 +1720,23 @@ void NbtTreeView::draw() {
         "数值框：点击进入编辑（框内有焦点）后滚轮加减（Shift 加速）；仅悬停不会改值；长按 - / + 连续加减，越按越快。"
         "标签旁的中文注解参考 Minecraft Wiki《基岩版存档格式》（实体 / 方块实体 / 物品格式）；悬停注解可看详细说明，可用工具栏「中文注解」开关。";
     if (hints::inlineDesc()) {
-        ImGui::TextColored(UiTheme::getInstance().warnText(), "%s", kReadHint);
+        ui::TextColored(UiTheme::getInstance().warnText(), "%s", kReadHint);
         ImVec4 const dis = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
         ImGui::PushStyleColor(ImGuiCol_Text, dis);
         ImGui::TextWrapped("%s", kKeyHint);
         ImGui::PopStyleColor();
     }
 
-    // ---- 工具栏 ----
+    // ---- 工具栏（窄窗口自动换行）----
     ImGui::SetNextItemWidth(200.0f);
-    ImGui::InputTextWithHint("##nbtSearch", "搜索节点...", mSearch, sizeof(mSearch));
+    ui::InputTextWithHint("##nbtSearch", "搜索节点...", mSearch, sizeof(mSearch));
     ImGui::SameLine();
-    ImGui::Checkbox("十六进制", &mHex);
+    ui::Checkbox("十六进制", &mHex);
     ImGui::SameLine();
     {
         UiTheme& th = UiTheme::getInstance();
         bool     zh = th.settings().nbtZhAnnotations;
-        if (ImGui::Checkbox("中文注解", &zh)) {
+        if (ui::Checkbox("中文注解", &zh)) {
             th.settings().nbtZhAnnotations = zh;
             th.commit();
         }
@@ -1659,19 +1748,19 @@ void NbtTreeView::draw() {
         }
     }
     ImGui::SameLine();
-    if (ImGui::Button("展开全部")) mExpandRequest = 1;
+    if (ui::Button("展开全部")) mExpandRequest = 1;
     ImGui::SameLine();
-    if (ImGui::Button("折叠全部")) mExpandRequest = -1;
+    if (ui::Button("折叠全部")) mExpandRequest = -1;
     ImGui::SameLine();
     ImGui::BeginDisabled(mUndo.empty());
-    if (ImGui::Button("撤销##nbtUndo")) doUndo();
+    if (ui::Button("撤销##nbtUndo")) doUndo();
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
         hints::tooltip(mUndo.empty() ? "没有可撤销的操作" : ("撤销：" + mUndo.back().label + "（Ctrl+Z）").c_str());
     }
     ImGui::SameLine();
     ImGui::BeginDisabled(mRedo.empty());
-    if (ImGui::Button("重做##nbtRedo")) doRedo();
+    if (ui::Button("重做##nbtRedo")) doRedo();
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
         hints::tooltip(mRedo.empty() ? "没有可重做的操作" : ("重做：" + mRedo.back().label + "（Ctrl+Y / Ctrl+Shift+Z）").c_str());
@@ -1687,11 +1776,11 @@ void NbtTreeView::draw() {
             // 未写入提示闪烁（界面动画开启时）
             c.w = 0.55f + 0.45f * (0.5f + 0.5f * std::sin(UiTheme::getInstance().time() * 4.0f));
         }
-        ImGui::TextColored(c, "已修改（未写入）");
+        ui::TextColored(c, "已修改（未写入）");
     }
     if (!mSelected.empty()) {
         ImGui::SameLine();
-        ImGui::TextDisabled("已选 %zu 项（右键菜单 / 快捷键）", mSelected.size());
+        ui::TextDisabled("已选 %zu 项（右键菜单 / 快捷键）", mSelected.size());
     }
     // 工具栏下方状态行：警告=红，成功=绿
     if (!mStatus.empty()) {
@@ -1710,7 +1799,7 @@ void NbtTreeView::draw() {
         // 若上一帧还有残余平滑缓动，也一并中止，保持当前滚动位置。
         bool const wheelOnNumeric = wheelOverNumericPrev && io.MouseWheel != 0.0f;
         bool const wheelNow = smoothScroll && mTreeHovered && io.MouseWheel != 0.0f && !io.WantTextInput
-                           && !wheelOnNumeric && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup);
+                           && !wheelOnNumeric && !hasPopupAboveCurrentBegin() && !suggest::overlayConsumesWheel();
         if (smoothScroll) {
             if (wheelOnNumeric) {
                 mScrollActive = false; // 数值框接管滚轮：树停在当前位置
@@ -1745,7 +1834,7 @@ void NbtTreeView::draw() {
     // ---- 树 ----
     ImGui::BeginChild("nbtTree", ImVec2(0, 0), ImGuiChildFlags_Borders);
     mTreeHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)
-                && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup);
+                && !hasPopupAboveCurrentBegin();
     mRowHoveredThisFrame = false;
     {
         // 记录本帧实际滚动位置（下一帧缓动基准）；未在缓动时跟随 ImGui 原生滚动
@@ -1760,14 +1849,7 @@ void NbtTreeView::draw() {
         mRightDragActive = false; // 丢失了松开事件（如失焦）
     }
 
-    if (mRoot.mTags.empty()) {
-        ImGui::TextDisabled("（空 Compound）");
-    } else {
-        for (auto& kv : mRoot.mTags) {
-            if (searching && !matches(kv.first, kv.second)) continue;
-            drawNode(kv.first, kv.second, kv.first);
-        }
-    }
+    drawRootRow();
 
     // 空白处右键：清空选择，上下文目标=根；从空白处开始按住右键拖动同样可以刷选
     if (mTreeHovered && !mRowHoveredThisFrame && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
@@ -1803,6 +1885,12 @@ void NbtTreeView::draw() {
         if (ImGui::MenuItem("替换")) doReplace();
         ImGui::Separator();
         if (ImGui::MenuItem("添加子标签…")) mRequestAddChildModal = true;
+        if (mCtxPath.empty() && ImGui::MenuItem("导出根标签为片段…")) {
+            mSelected.clear();
+            mSelected.insert("");
+            mCtxPath.clear();
+            mRequestExportModal = true;
+        }
         if (ImGui::MenuItem("导出为片段…")) mRequestExportModal = true;
         if (ImGui::MenuItem("导入片段…")) mRequestImportModal = true;
         if (ImGui::MenuItem("撤销", "Ctrl+Z", false, !mUndo.empty())) doUndo();
@@ -1884,7 +1972,12 @@ void NbtTreeView::draw() {
 
     // ---- 导出为片段… 模态窗 ----
     if (ImGui::BeginPopupModal("##nbtExport", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::TextUnformatted("导出为片段（把选中节点写成一个 CompoundTag 并保存为 JSON）");
+        if (mExportRootMode) {
+            ImGui::TextUnformatted("导出根标签（把整个根 Compound 保存为片段 JSON）");
+            ImGui::TextDisabled("根标签没有名称：导入时会要求你填写一个标签名，作为子标签插入目标 Compound。");
+        } else {
+            ImGui::TextUnformatted("导出为片段（把选中节点写成一个 CompoundTag 并保存为 JSON）");
+        }
         ImGui::Separator();
         ImGui::SetNextItemWidth(380.0f);
         ImGui::InputText("名称", mExportName, sizeof(mExportName));
@@ -1897,19 +1990,23 @@ void NbtTreeView::draw() {
         if (ImGui::Button("导出")) {
             if (doExportSnippet()) {
                 mExportError.clear();
+                mExportRootMode = false;
                 ImGui::CloseCurrentPopup();
             }
         }
         ImGui::SameLine();
         if (ImGui::Button("取消")) {
             mExportError.clear();
+            mExportRootMode = false;
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
     }
 
     // ---- 导入片段… 模态窗 ----
+    bool importModalOpenThisFrame = false;
     if (ImGui::BeginPopupModal("##nbtImport", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        importModalOpenThisFrame = true;
         ImGui::TextUnformatted("导入片段（把片段中的子标签插入上下文目标 Compound，覆盖同名 key）");
         ImGui::TextDisabled("目标：%s", mCtxPath.empty() ? "根 Compound" : mCtxPath.c_str());
         ImGui::Separator();
@@ -1930,10 +2027,19 @@ void NbtTreeView::draw() {
                 if (!s.error.empty()) {
                     ImGui::TextColored(UiTheme::getInstance().errText(), "格式错误：%s", s.error.c_str());
                 } else {
+                    if (s.root) {
+                        ImGui::TextColored(UiTheme::getInstance().warnText(), "根标签（无名称 Compound）— 导入时需填写标签名");
+                    }
                     ImGui::TextDisabled("%s", utf8Truncate(s.snbt, 180).c_str());
                 }
-                if (ImGui::SmallButton("导入")) {
-                    if (doImportSnippet(s)) closeAfter = true;
+                if (!s.error.empty() || !s.root) {
+                    if (ImGui::SmallButton("导入")) {
+                        if (doImportSnippet(s)) closeAfter = true;
+                    }
+                } else {
+                    if (ImGui::SmallButton("导入根标签…")) {
+                        if (beginImportRoot(s)) closeAfter = true;
+                    }
                 }
                 ImGui::PopID();
                 ImGui::Separator();
@@ -1952,6 +2058,48 @@ void NbtTreeView::draw() {
         ImGui::EndPopup();
     }
 
+    // ---- 导入根标签：填写标签名 模态窗 ----
+    if (mRequestImportRootName && !importModalOpenThisFrame) {
+        mRequestImportRootName = false;
+        mImportRootError.clear();
+        ImGui::OpenPopup("##nbtImportRootName");
+    }
+    if (ImGui::BeginPopupModal("##nbtImportRootName", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextUnformatted("导入根标签（Compound，无名称）");
+        ImGui::TextDisabled("根标签本身没有名称；请填写要作为子标签插入的标签名。");
+        ImGui::Separator();
+        ImGui::TextDisabled("目标：%s（覆盖同名 key）", mImportRootTargetDesc.empty() ? "根 Compound" : mImportRootTargetDesc.c_str());
+        ImGui::SetNextItemWidth(320.0f);
+        bool enter = ImGui::InputText("标签名", mImportRootName, sizeof(mImportRootName), ImGuiInputTextFlags_EnterReturnsTrue);
+        if (!mImportRootError.empty()) {
+            ImGui::TextColored(UiTheme::getInstance().errText(), "%s", mImportRootError.c_str());
+        }
+        if (ImGui::Button("导入") || enter) {
+            if (doImportRootNamed()) ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("取消")) {
+            mImportRootError.clear();
+            mImportRootTag    = CompoundTag{};
+            mImportRootTarget = nullptr;
+            mImportRootTargetDesc.clear();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+
+    // ---- 物品栏 / 末影箱快捷编辑器（模态窗；点击 Inventory / EnderChestInventory 旁按钮打开）----
+    if (!mEmbedded) {
+        inv::draw(
+            [this](char const* label) { pushUndo(label && *label ? label : "物品栏编辑"); },
+            [this]() {
+                mBufs.clear();
+                pruneSelection();
+                markDirty();
+            }
+        );
+    }
+
     mExpandRequest = 0;
 
     // ---- 键盘快捷键（编辑器面板聚焦、未在输入文本、无弹窗时生效）----
@@ -1961,7 +2109,7 @@ void NbtTreeView::draw() {
 void NbtTreeView::handleShortcuts() {
     if (!mLoaded) return;
     ImGuiIO const& io = ImGui::GetIO();
-    if (io.WantTextInput || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) return;
+    if (io.WantTextInput || hasPopupAboveCurrentBegin()) return;
 
     if (!io.KeyCtrl && !io.KeyShift && !io.KeyAlt) {
         if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {
@@ -2010,6 +2158,40 @@ void NbtTreeView::drawZhAnnotation(std::string const& name, std::string const& p
     }
 }
 
+void NbtTreeView::drawRootRow() {
+    bool const searching = mSearch[0] != 0;
+    ImGui::PushID("##nbtRootRow");
+    drawRowSelection("");
+    if (searching || mExpandRequest == 1) ImGui::SetNextItemOpen(true, ImGuiCond_Always);
+    if (mExpandRequest == -1) ImGui::SetNextItemOpen(false, ImGuiCond_Always);
+    bool open = ImGui::TreeNodeEx("##root", ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen);
+    ImGui::SameLine(0.0f, 2.0f);
+    drawBadge(Tag::Compound);
+    ImGui::SameLine(0.0f, 6.0f);
+    ImGui::Text("根标签  {%zu}", mRoot.size());
+    ImGui::SameLine(0.0f, 6.0f);
+    ImGui::TextDisabled("(Compound，无名称)");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        hints::tooltip(
+            "根标签：当前 NBT 最外层 Compound，本身没有标签名。\n"
+            "右键根标签可导出为片段（保存整个根 Compound）；导入这种无名称的根片段时需要填写一个标签名，"
+            "导入后会作为子标签插入当前目标 Compound（默认根 Compound）。"
+        );
+    }
+    if (open) {
+        if (mRoot.mTags.empty()) {
+            ImGui::TextDisabled(searching ? "（无匹配节点）" : "（空 Compound）");
+        } else {
+            for (auto& kv : mRoot.mTags) {
+                if (searching && !matches(kv.first, kv.second)) continue;
+                drawNode(kv.first, kv.second, kv.first);
+            }
+        }
+        ImGui::TreePop();
+    }
+    ImGui::PopID();
+}
+
 void NbtTreeView::drawNode(std::string const& name, CompoundTagVariant& var, std::string const& path) {
     bool searching = mSearch[0] != 0;
     if (searching && !matches(name, var)) return;
@@ -2043,12 +2225,45 @@ void NbtTreeView::drawNode(std::string const& name, CompoundTagVariant& var, std
         auto& list = var.get<ListTag>();
         if (searching || mExpandRequest == 1) ImGui::SetNextItemOpen(true, ImGuiCond_Always);
         if (mExpandRequest == -1) ImGui::SetNextItemOpen(false, ImGuiCond_Always);
-        bool open = ImGui::TreeNodeEx("##node", ImGuiTreeNodeFlags_SpanAvailWidth);
+        // Inventory / EnderChestInventory 行带“打开物品栏/末影箱”按钮：AllowOverlap 让行内的按钮能收到点击
+        bool const isInvNode = (name == "Inventory" || name == "EnderChestInventory");
+        // 行内按钮靠 AllowOverlap 命中（按钮在行内右侧；点击按钮不会展开/折叠行）；其余节点整行可点展开
+        ImGuiTreeNodeFlags nodeFlags = ImGuiTreeNodeFlags_SpanAvailWidth;
+        if (isInvNode) nodeFlags |= ImGuiTreeNodeFlags_AllowOverlap;
+        bool open = ImGui::TreeNodeEx("##node", nodeFlags);
         ImGui::SameLine(0.0f, 2.0f);
         drawBadge(Tag::List);
         ImGui::SameLine(0.0f, 6.0f);
         ImGui::Text("%s  [%zu]", name.c_str(), list.size());
         drawZhAnnotation(name, path, nbtzh::NodeKind::List);
+        // Inventory / EnderChestInventory：打开游戏风格物品栏 / 末影箱快捷编辑器
+        {
+            bool const isInv = (name == "Inventory");
+            bool const isEch = (name == "EnderChestInventory");
+            // 列表元素内的节点在 drawListElements 里是临时拷贝，&list 会在本帧结束失效：不提供按钮
+            bool inListElem = false;
+            for (size_t a = 0, b = 0; a < path.size(); a = b + 1) {
+                b = path.find('/', a);
+                if (b == std::string::npos) b = path.size();
+                if (b > a && std::all_of(path.begin() + static_cast<std::ptrdiff_t>(a), path.begin() + static_cast<std::ptrdiff_t>(b), [](unsigned char c) { return c >= '0' && c <= '9'; })) {
+                    inListElem = true;
+                    break;
+                }
+            }
+            if ((isInv || isEch) && !mEmbedded && !inListElem) {
+                ImGui::SameLine(0.0f, 8.0f);
+                ImGui::SetNextItemAllowOverlap();
+                if (ImGui::SmallButton(isInv ? "打开物品栏##invOpen" : "打开末影箱##invOpen")) {
+                    inv::open(path, isInv ? inv::Kind::Inventory : inv::Kind::EnderChest, &list);
+                }
+                if (ImGui::IsItemHovered()) {
+                    hints::tooltip(
+                        "打开游戏风格物品栏界面：物品图标 / 槽位 / 中文名 / 数量 / Damage / tag 编辑；"
+                        "左下角显示 Slot 值，左键选中格子后编辑；修改只写入内存 NBT，仍需点「写入 NBT」才会作用于世界。"
+                    );
+                }
+            }
+        }
         if (open) {
             drawListElements(var, path);
             ImGui::TreePop();
@@ -2257,7 +2472,7 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
         h.hovered = ImGui::IsItemHovered();
         // 仅“点击进入编辑”后（InputText/InputScalar 处于活动状态）才允许滚轮调值；仅悬停不改值（防止滚动误改其它数值）
         if (!h.active) return h;
-        if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup | ImGuiPopupFlags_AnyPopupLevel)) {
+        if (hasPopupAboveCurrentBegin()) {
             h.hovered = false;
             return h;
         }
@@ -2590,7 +2805,29 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
         if (ImGui::IsItemActivated()) noteInlineActivated();
         bool const done  = ImGui::IsItemDeactivatedAfterEdit();
         bool const deact = ImGui::IsItemDeactivated();
-        if (changed) {
+        // ID 自动补全：Name（物品）、identifier（实体）、id（方块/方块实体）编辑时弹出候选列表（图标 + 中文名）
+        bool              useSuggest = false;
+        suggest::Kind     sgKind     = suggest::Kind::Item;
+        if (name == "identifier") {
+            useSuggest = true;
+            sgKind     = suggest::Kind::Entity;
+        } else if (name == "id") {
+            useSuggest = true;
+            sgKind     = suggest::Kind::Block;
+        } else if (name == "Name") {
+            // display/Name 是自定义显示名（任意文本），不做 ID 补全；物品 Name 才补全
+            bool const isDisplayName = path == "display/Name"
+                                    || (path.size() >= 12 && path.compare(path.size() - 12, 12, "/display/Name") == 0);
+            useSuggest = !isDisplayName;
+            sgKind     = suggest::Kind::Item;
+        }
+        suggest::Result sg{};
+        // 注意：Enter / 鼠标点击候选时 InputText 会在同一帧失焦（done/deact=true），此时仍必须调用 draw()，
+        // 由 NameSuggest 的失焦帧逻辑把候选写入 buf；否则只有 Tab / ↑↓ 生效。普通失焦时 draw() 只关闭浮层。
+        if (useSuggest) {
+            sg = suggest::draw((path + "#sg").c_str(), buf.data(), buf.size(), sgKind);
+        }
+        if (changed || sg.applied) {
             std::string val(buf.data());
             if (val != static_cast<std::string const&>(t)) {
                 recordInlineUndo();
@@ -2598,7 +2835,7 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
                 markDirty();
             }
         }
-        if (done) eraseBuf(key);
+        if (done || (deact && sg.applied)) eraseBuf(key);
         if (deact) mPendingEditSnapshot = false;
         break;
     }

@@ -42,6 +42,8 @@ public:
 
     // 绘制工具栏 + 树（在调用方的子窗口内）
     void draw();
+    // 作为嵌入组件使用（如物品栏弹窗内嵌的 tag 树）：不触发全局物品栏弹窗关闭/绘制/入口按钮
+    void setEmbedded(bool v) { mEmbedded = v; }
 
 private:
     // 内部剪贴板条目：节点名（列表元素用 "#idx"）+ 值拷贝
@@ -71,6 +73,7 @@ private:
         std::string           description; // 说明
         std::string           snbt;
         std::string           error;       // 非空表示格式错误
+        bool                  root = false; // 导出的是“根标签”（无名称 Compound）；导入时需用户填写标签名
     };
 
     // 路径解析结果；列表元素用 elem，复合标签子项用 var
@@ -86,6 +89,7 @@ private:
         bool valid() const { return var != nullptr || elem != nullptr || root; }
     };
 
+    void drawRootRow(); // 根标签行（Compound，无名称）：显示/选中/导出根 Compound
     void drawNode(std::string const& name, CompoundTagVariant& var, std::string const& path);
     void drawLeaf(std::string const& name, CompoundTagVariant& var, std::string const& path);
     void drawListElements(CompoundTagVariant& var, std::string const& path);
@@ -135,6 +139,8 @@ private:
     bool doAddChild();
     void openExportModal();
     bool doExportSnippet();
+    bool beginImportRoot(SnippetEntry const& entry); // 根标签片段：解析并打开“填写标签名”模态窗
+    bool doImportRootNamed();                        // 把待导入的根 Compound 按用户输入名插入目标 Compound
     bool doImportSnippet(SnippetEntry const& entry);
     void scanSnippets();
     void handleShortcuts();
@@ -149,6 +155,7 @@ private:
     void eraseBuf(std::string const& key);
 
     CompoundTag                          mRoot;
+    bool                                 mEmbedded      = false; // 嵌入在物品栏弹窗 etc.：不操作全局物品栏编辑器
     bool                                 mLoaded        = false;
     bool                                 mDirty         = false;
     std::string                          mBaselineSnbt;      // 载入/写入后基准（判断是否真的改过）
@@ -194,6 +201,16 @@ private:
     char        mAddName[160]    = {};
     char        mAddValue[512]   = {};
     std::string mAddError;
+
+    // ---- 根标签导出/导入（无名称 Compound：导入时需用户命名）----
+    bool        mExportRootMode     = false; // 导出模态窗：导出整个根 Compound
+    bool        mRequestImportRootName = false; // 下一帧打开“导入根标签命名”模态窗
+    CompoundTag mImportRootTag;              // 待导入的根 Compound 副本
+    CompoundTag* mImportRootTarget  = nullptr; // 目标 Compound（mRoot 内；模态窗打开期间有效）
+    std::string mImportRootTargetDesc;
+    char        mImportRootName[160] = {};
+    std::string mImportRootError;
+    bool        mImportRootFromSnippet = false; // 导入模态窗是否因根片段而关闭
 
     // ---- 片段 ----
     std::vector<SnippetEntry> mSnippets;

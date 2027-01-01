@@ -73,6 +73,14 @@ xmake -r
 5. HSA：单点/多点/整区块批量加 → 重进游戏（或重载区块）后用 `/summon` 或等待女巫塔刷怪验证（同 26.60 的验证方式）；读取 HSA 应能读到DB 里的记录。
 6. 如有异常：把 `mods/BediEditor/logs/bedieditor.log` 与崩溃 trace 发回。
 
+## v1.9.0 同步记录（2027-01-02）
+
+- 26.51 分支已同步 v1.9.0 全部新功能与文件：`GameAssets.*`、`GameIdTables.inc`、`EntityImages.inc`、`ItemIconAliases.inc`、`InventoryEditor.*`、`NameSuggest.*`、`UiLayout.h`、`SmoothScroll.h`、`assets/entities/`（135 PNG + ATTRIBUTION/COVERAGE），以及 NbtTreeView / EditorWindow / EntityInspector / BlockInspector / PlayerPanel / SettingsPanel / BiomePanel / ChunkPanel / StructurePanel / UiTheme / DX11Hook / InputHandler / BediEditor 的全部改动。
+- 26.51 仍保留上述 2 个专属文件差异：`src/helper/PlayerHook.h`（`MinecraftGame::$update` + `BEDI_VERSION_26_51`）与 `src/ui/MapView.cpp`（`blockMaterialType()` 兼容 `mMaterial` 对象；新 MapView 的 `animMap()` 由本分支 `UiTheme` 支持，构建通过）。其余源文件与 `main` 完全一致。
+- 构建：`xmake` 通过；产物 `dist/mods/BediEditor/`（DLL 3,650,048 B，SHA-256 `A3EB6B8CA19F87B16F08DDFB75F9C83A7BAB578C8579580788B5F4C5A5CBF237`；`manifest.json` version 1.9.0；`assets/entities/` 135 PNG）。发布包 `BediEditor-v1.9.0-mc1.26.51-ll26.51.9.zip` 含 `assets/entities/`。
+- **未实机**：本版 26.51 仅完成构建验证（与 26.60 同源）；如需实机，请先备份世界，并按上方清单逐项确认，重点看：物品栏/末影箱弹窗（游戏内物品图标）、ID 自动补全、实体/方块外观图与中文名、关闭淡出、设置页光标大小、窄窗换行、平滑滚动。
+- 注意：安装时必须保留 `mods/BediEditor/assets/entities/`，否则实体/玩家外观图不显示（其余功能可用）。
+
 ## 后续维护
 
 - 新功能请改 `main` 分支（26.60 主线）并同步到本分支（`mc-1.26.51`）；两边只有上述 2 个文件需要保留 `#ifdef BEDI_VERSION_26_51` 分支（当前写法对两版都兼容，可直接合并回主线）。

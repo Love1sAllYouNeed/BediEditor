@@ -3,6 +3,8 @@
 #include "ui/UiTheme.h"
 
 #include "ui/MapView.h"
+#include "ui/SmoothScroll.h"
+#include "ui/UiLayout.h"
 #include "world/ChunkOps.h"
 #include "world/Snapshots.h"
 #include "world/WorldData.h"
@@ -33,11 +35,11 @@ BiomePanel& BiomePanel::getInstance() {
 void BiomePanel::draw() {
     auto& w = world();
     if (!w.inWorld) {
-        ImGui::TextUnformatted("未在世界中。");
+        ui::Text("未在世界中。");
         return;
     }
     if (!snap::singlePlayer()) {
-        ImGui::TextUnformatted("群系编辑仅支持单人世界（联机暂不支持）。");
+        ui::Text("群系编辑仅支持单人世界（联机暂不支持）。");
         return;
     }
 
@@ -49,7 +51,7 @@ void BiomePanel::draw() {
     // ---- 作业状态 ----
     ops::Status st = ops::status();
     if (st.running) {
-        ImGui::Text("正在执行：%s", st.label.c_str());
+        ui::Text("正在执行：%s", st.label.c_str());
         ImGui::ProgressBar(st.progress, ImVec2(-1.0f, 0.0f));
     } else if (!st.message.empty()) {
         // 长结果自动换行，避免被窗口右边缘截断（读取 HSA / 群系 / 结构等长文案）
@@ -71,7 +73,7 @@ void BiomePanel::draw() {
             else ++subN;
         }
         if (blocks >= 0) {
-            ImGui::Text(
+            ui::Text(
                 "选区：%d 列（加选 %d 块 / 减选 %d 块）   X %d..%d  Z %d..%d",
                 blocks,
                 addN,
@@ -82,7 +84,7 @@ void BiomePanel::draw() {
                 sel.z2
             );
         } else {
-            ImGui::Text(
+            ui::Text(
                 "选区：区域较大   X %d..%d  Z %d..%d（加选 %d / 减选 %d）",
                 sel.x1,
                 sel.x2,
@@ -93,12 +95,12 @@ void BiomePanel::draw() {
             );
         }
         hints::tipLast("将把选区内每一列的整列群系（所有 Y）改为下方所选群系。");
-        hints::descLine("将把选区内每一列的整列群系（所有 Y）改为下方所选群系。");
+        if (hints::inlineDesc()) ui::TextDisabled("将把选区内每一列的整列群系（所有 Y）改为下方所选群系。");
     } else {
         if (hints::inlineDesc()) {
-            ImGui::TextColored(UiTheme::getInstance().errText(), "选区：无（右键拖动框选；Shift 加选 / Alt 减选；工具栏可切「新建/加选/减选」）");
+            ui::TextColored(UiTheme::getInstance().errText(), "选区：无（右键拖动框选；Shift 加选 / Alt 减选；工具栏可切「新建/加选/减选」）");
         } else {
-            ImGui::TextColored(UiTheme::getInstance().errText(), "选区：无");
+            ui::TextColored(UiTheme::getInstance().errText(), "选区：无");
             hints::tipLast("右键拖动框选；Shift 加选 / Alt 减选；工具栏可切「新建/加选/减选」");
         }
     }
@@ -116,27 +118,29 @@ void BiomePanel::draw() {
     }
     ops::BiomeProbe pr = ops::biomeProbe();
     if (pk.valid) {
+        bool sameRow = false;
         if (pr.valid && pr.x == pk.x && pr.y == pk.y && pr.z == pk.z) {
             std::string const prDisp = ops::biomeDisplayName(pr.name);
-            ImGui::Text(
-                "选中方块 (%d, %d, %d) 当前群系： %s（id %d）",
-                pr.x,
-                pr.y,
-                pr.z,
-                prDisp.c_str(),
-                pr.biomeId
-            );
+            char msg[256];
+            std::snprintf(msg, sizeof(msg), "选中方块 (%d, %d, %d) 当前群系： %s（id %d）", pr.x, pr.y, pr.z, prDisp.c_str(), pr.biomeId);
+            float const availW = ImGui::GetContentRegionAvail().x;
+            float const msgW   = ImGui::CalcTextSize(msg).x;
+            float const btnW   = ui::buttonWidthOf("重新读取");
+            sameRow            = msgW + btnW + ImGui::GetStyle().ItemSpacing.x <= availW;
+            ui::Text("%s", msg);
         } else {
-            ImGui::TextDisabled("选中方块 (%d, %d, %d)：正在读取群系…", pk.x, pk.y, pk.z);
+            ui::TextDisabled("正在读取群系…");
+            sameRow = true;
         }
-        ImGui::SameLine();
-        if (ImGui::SmallButton("重新读取")) ops::requestBiomeProbe(pk.x, pk.y, pk.z, w.dimId);
+        // 文本可能因长群系名换行：只有同一行放得下时才把「重新读取」跟在后面
+        if (sameRow) ImGui::SameLine();
+        if (ui::SmallButton("重新读取")) ops::requestBiomeProbe(pk.x, pk.y, pk.z, w.dimId);
         hints::tipLast("重新读取该方块当前群系（选中的方块变化时会自动读取）");
     } else {
         if (hints::inlineDesc()) {
-            ImGui::TextDisabled("（先在地图右键点一个方块，可查看当前群系）");
+            ui::TextDisabled("（先在地图右键点一个方块，可查看当前群系）");
         } else {
-            ImGui::TextDisabled("当前群系：—");
+            ui::TextDisabled("当前群系：—");
             hints::tipLast("先在地图右键点一个方块，即可查看该方块当前群系。");
         }
     }
@@ -146,14 +150,17 @@ void BiomePanel::draw() {
     // ---- 群系列表 ----
     std::vector<ops::BiomeInfo> const list = ops::biomeList();
     static char s_search[64] = "";
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("搜索群系");
+    ImGui::SameLine();
     ImGui::SetNextItemWidth(220.0f);
-    ImGui::InputText("搜索群系", s_search, sizeof(s_search));
+    ui::InputText("##biomeSearch", s_search, sizeof(s_search));
+    hints::tipLast("按中文名 / 英文名 / id 过滤；列表高度可拖动列表下方分隔条调整");
     if (hints::inlineDesc()) {
-        ImGui::SameLine();
-        ImGui::TextDisabled("（共 %zu 个；按中文名 / 英文名 / id 过滤）", list.size());
+        ui::TextDisabled("（共 %zu 个；按中文名 / 英文名 / id 过滤）", list.size());
     } else {
-        hints::tipLast("按中文名 / 英文名 / id 过滤；列表高度可拖动列表下方分隔条调整");
         ImGui::SameLine();
+        ui::wrapIfNeeded(ImGui::CalcTextSize("(?)").x + 4.0f);
         std::string const searchHint = "按中文名 / 英文名 / id 过滤；共 " + std::to_string(list.size())
                                      + " 个群系（中文译名参照 MCWiki「生物群系/ID/基岩版」）。\n列表高度：拖动列表下方分隔条调整（也可在设置页 → 布局 → 群系列表高度）。";
         hints::hintIcon(searchHint.c_str(), "##biomeSearchHint");
@@ -163,7 +170,13 @@ void BiomePanel::draw() {
     std::string const query = toLower(std::string(s_search));
     UiTheme& theme = UiTheme::getInstance();
     float    listH = std::clamp(theme.settings().biomeListHeight, UiTheme::kMinBiomeListHeight, UiTheme::kMaxBiomeListHeight);
+
+    // 平滑滚动（与 NbtTreeView 相同的缓动模式）：群系列表子窗口；SetNextWindowScroll 在 BeginChild 前指定本帧位置
+    static smooth::ScrollState s_listScroll;
+    s_listScroll.preBegin(ImGui::GetIO().MouseWheel, smooth::wheelBlocked());
     ImGui::BeginChild("##biomeList", ImVec2(-1.0f, listH), true);
+    s_listScroll.postBegin();
+
     int shown = 0;
     for (auto const& b : list) {
         std::string const low   = toLower(b.name);
@@ -180,7 +193,7 @@ void BiomePanel::draw() {
             static_cast<float>((b.color >> 16) & 0xFF) / 255.0f,
             1.0f
         );
-        ImGui::ColorButton(
+        ui::ColorButton(
             "##c",
             col,
             ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoAlpha | ImGuiColorEditFlags_NoPicker,
@@ -200,10 +213,14 @@ void BiomePanel::draw() {
         ImGui::PopID();
     }
     if (list.empty()) {
-        ImGui::TextDisabled("群系列表尚未加载（进入世界后会自动读取）…");
+        ui::TextDisabled("群系列表尚未加载（进入世界后会自动读取）…");
     } else if (shown == 0) {
-        ImGui::TextDisabled("没有匹配的群系");
+        ui::TextDisabled("没有匹配的群系");
     }
+    s_listScroll.postContent(
+        ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup),
+        ImGui::GetScrollMaxY()
+    );
     ImGui::EndChild();
 
     // ---- 群系列表高度拖拽分隔条 ----
@@ -238,20 +255,22 @@ void BiomePanel::draw() {
 
     std::string targetName = "（未选择）";
     if (s_selectedId >= 0) targetName = ops::biomeDisplayName(ops::biomeName(s_selectedId));
-    ImGui::Text("目标群系： %s（id %d）", targetName.c_str(), s_selectedId);
+    ui::Text("目标群系： %s（id %d）", targetName.c_str(), s_selectedId);
 
     static bool s_includeUnloaded = false;
-    ImGui::Checkbox("同时修改未加载区块（仅已保存过群系数据的区块；新区域无效）", &s_includeUnloaded);
+    ui::Checkbox("同时修改未加载区块", &s_includeUnloaded);
     hints::tipLast(
-        "玩家未加载的区块（地图「加载范围」绿色范围外）无法可靠修改：没有存档数据的新区域直接写 DB 不会生效，也不会采用内存强制加载/覆写；"
+        "（仅已保存过群系数据的区块；新区域无效）玩家未加载的区块（地图「加载范围」绿色范围外）无法可靠修改：没有存档数据的新区域直接写 DB 不会生效，也不会采用内存强制加载/覆写；"
         "不勾选时未加载区块直接跳过。仅当未加载区块在 DB 里已有群系数据（以前加载/保存过）时，勾选后才尝试 raw 改写。\n"
         "请优先在地图「加载范围」内选择可加载区块。"
     );
-    hints::descLine("未加载区块不会生效（地图「加载范围」外）；只有服务端已加载区块（绿色范围内）可修改。");
+    if (hints::inlineDesc()) {
+        ui::TextDisabled("仅已保存过群系数据的未加载区块会尝试修改（新区域无效）；未加载区块不会生效（地图「加载范围」外）；只有服务端已加载区块（绿色范围内）可修改。");
+    }
 
     bool const canApplyQt = sel.valid && s_selectedId >= 0 && !st.running;
     if (!canApplyQt) ImGui::BeginDisabled();
-    if (ImGui::Button("将选区群系改为目标群系")) {
+    if (ui::Button("将选区改为目标群系")) {
         ops::requestBiomeFill(ops, s_selectedId, w.dimId, s_includeUnloaded);
     }
     if (!canApplyQt) ImGui::EndDisabled();
@@ -260,12 +279,11 @@ void BiomePanel::draw() {
         "范围外/未保存过数据的区块不会生效；退出重进（或重新加载区块）后地形颜色等更新。"
     );
     if (hints::inlineDesc()) {
-        ImGui::SameLine();
-        ImGui::TextDisabled("（整列所有 Y；仅已加载区块生效；重新加载区块 / 重进世界后生效）");
+        ui::TextDisabled("（整列所有 Y；仅已加载区块生效；重新加载区块 / 重进世界后生效）");
     }
 
     ImGui::Separator();
-    if (hints::inlineDesc()) ImGui::TextDisabled("群系编辑机制与限制详见「关于」页。");
+    if (hints::inlineDesc()) ui::TextDisabled("群系编辑机制与限制详见「关于」页。");
 }
 
 } // namespace bedieditor

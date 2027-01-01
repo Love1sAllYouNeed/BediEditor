@@ -1,6 +1,6 @@
 <p align="center"><img src="logo.png" width="128" alt="BediEditor logo"></p>
 
-# BediEditor 1.8.1（Minecraft 1.26.51 兼容版）
+# BediEditor 1.9.0（Minecraft 1.26.51 兼容版）
 
 Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 模组，ImGui 界面）。
 功能对齐 BedrockMap：地图、群系编辑、HSA（结构刷怪点）、区块复制粘贴、结构导出/导入、
@@ -8,8 +8,8 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 
 - **本分支**：`mc-1.26.51`（根目录布局；26.60 主线在 [`main`](https://github.com/Love1sAllYouNeed/BediEditor/tree/main) 分支）
 - **兼容版本**：Minecraft **1.26.51.x** + LeviLamina Client **26.51.9**
-  （对应发布包 `BediEditor-v1.8.1-mc1.26.51-ll26.51.9.zip`，与 26.60 构建在同一个 Release）
-- 本版 DLL SHA-256：`4ED47C76AD2691728F5B9C95675836291CCBFF0FEE83E8A9A9BB1500D48CDF54`
+  （对应发布包 `BediEditor-v1.9.0-mc1.26.51-ll26.51.9.zip`，与 26.60 构建在同一个 Release）
+- 本版 DLL SHA-256：`A3EB6B8CA19F87B16F08DDFB75F9C83A7BAB578C8579580788B5F4C5A5CBF237`
 - 与 `main`（26.60）的功能/源码差异只有 2 个文件（客户端钩子入口、`BlockType::mMaterial` 兼容），
   详见 `docs/PORTING-26.51.md`。
 
@@ -20,17 +20,19 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 ### LeviLauncher / LeviMC 或 lip（推荐）
 
 - **LeviLauncher**：资源中心 → **LeviMC** → 搜索 `BediEditor` → 选择实例安装。默认变体为 1.26.60 构建；**1.26.51 实例请在模组页面把变体切到 `26_51`**。
-- 仓库账号已由 `damnminecraftxyzxyzxyz-ship-it` 改名为 `Love1sAllYouNeed`（旧链接重定向）。**自 v1.5.0 起 lip 包 ID / 资源页地址迁移到新用户名** `github.com/Love1sAllYouNeed/BediEditor`；1.0.1–1.4.0 历史版本也已于 2026-12-25 统一归档到新 ID 下（版本列表 1.0.1–1.8.1 中除已撤回的 v1.5.2 外（v1.5.3 有已知问题，建议用 v1.8.1）；旧 ID 页不再保留）；旧 ID 安装的用户请安装新 ID 的 v1.5.0+。
+- 仓库账号已由 `damnminecraftxyzxyzxyz-ship-it` 改名为 `Love1sAllYouNeed`（旧链接重定向）。**自 v1.5.0 起 lip 包 ID / 资源页地址迁移到新用户名** `github.com/Love1sAllYouNeed/BediEditor`；1.0.1–1.4.0 历史版本也已于 2026-12-25 统一归档到新 ID 下（版本列表 1.0.1–1.9.0 中除已撤回的 v1.5.2 外（v1.5.3 有已知问题，建议用 v1.9.0）；旧 ID 页不再保留）；旧 ID 安装的用户请安装新 ID 的 v1.5.0+。
 - **lip**：`lip install github.com/Love1sAllYouNeed/BediEditor`（默认 1.26.60）或 `lip install github.com/Love1sAllYouNeed/BediEditor#26_51`（1.26.51）；旧包 ID 仍可安装旧版本。
 - 资源页：<https://levimc.org/zh-Hans/mods/github.com/Love1sAllYouNeed/BediEditor/>（包文件为仓库根 `lip.toml`，两个变体分别对应 1.26.60 与 1.26.51 构建；旧资源页保留旧版本并指向新页）。
 
 ### 手动安装
 
-1. 把发布包里的 `BediEditor/` 文件夹解压到 LeviLauncher 实例的 `mods/` 目录（最终为 `mods/BediEditor/BediEditor.dll` + `manifest.json`）。
-   （只复制 `BediEditor.dll` 与 `manifest.json` 也可以，`docs/` 等是说明文件，不影响加载。）
+1. 把发布包里的 `BediEditor/` 文件夹解压到 LeviLauncher 实例的 `mods/` 目录（最终为 `mods/BediEditor/BediEditor.dll` + `manifest.json` + `assets/entities/`）。
+   （**v1.9.0 起请保留 `assets/entities/`**，实体 / 玩家外观图与中文名需要它；`docs/` 等是说明文件，不影响加载。只复制 DLL + manifest 会导致实体外观图不显示，其余功能可用。）
 2. 启动游戏，进入单人世界，按 **M** 打开 / 关闭编辑器窗口。
 
 ## 主要功能
+
+- **v1.9.0 新增**：根标签导出 / 导入、物品栏 / 末影箱快捷编辑、ID 自动补全（图标 + 中文名）、实体 / 方块外观与中文名、界面平滑滚动、地图光标大小 + 预览、窄页按钮自动换行、关闭淡出——详见下节「v1.9.0 新增」。
 
 - **地图**：2D 俯视地表图，已加载区块（半径 12 区块）自动扫描；地表色 = 方块顶面贴图平均色 × 群系染色 + 高度阴影；
   玻璃/屏障等透视方块会看到下层；区块/坐标/群系着色/网格开关；**左键拖动平移、滚轮缩放**；
@@ -63,6 +65,24 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 - **经典页签排序 / 独立窗口（仅经典页签模式）**：拖动主窗口时页签随窗口整体平移、不再晃动；按住页签左右拖动调整顺序；拖出主窗口 → 新窗口；把新窗口的页签或标题栏拖回主窗口 → 合并；
   页签滑动让位、拖动幽灵、窗口淡入与收进页签等动画（受界面动画「导航/页签滑动」与「页面/窗口淡入」开关控制）；胶囊导航保持原样（切过去自动合并所有独立窗口）。
 - **输入法**：编辑器打开时自动解除 IME，避免中文输入法吞键。
+
+## v1.9.0 新增（2027-01-02）
+
+- **实体 / 玩家根标签**：NBT 树顶部新增「根标签」行（显示根 Compound 与子标签数）；根标签可「导出为片段」（`snippets/root_*.json`，带 `root: true`）与「导入根标签」：导入无名称 Compound 时先弹窗要求输入标签名（拒绝空名 / `/`），作为所选 Compound 的子标签插入，并记一步撤销。
+- **快捷物品栏 / 末影箱编辑器**：`Inventory` / `EnderChestInventory` 行旁新增「打开物品栏 / 打开末影箱」按钮，打开精简版游戏风格物品栏（游戏内物品图标、36 / 27 格、快捷栏分隔）；左下角显示 `Slot` 值；左键选中格子后可改物品 ID（带补全）、数量、Damage，并在下方直接编辑物品 `tag`；支持应用 / 重置 / 添加 / 删除，切换格子或关闭时自动应用未提交修改；所有修改只写入内存 NBT，仍需在 NBT 页「写入 NBT」。
+- **ID 自动补全**：编辑物品 `Name` / 实体 `identifier` / 方块 `id` 等字段时弹出浏览器式候选列表（物品 / 方块 / 实体内置表；图标 + `minecraft:id` + 中文名）；输入过滤、↑↓ 切换、Tab 确认、Enter / 鼠标点击套用、Esc 收起、滚轮滚动；`display/Name` 自定义名不触发。
+- **实体 / 方块外观与中文名**：实体列表每行显示 40px 外观图 + 中文名 + ID + 距离（玩家显示「[玩家]」与游戏渲染图），详情 64px；方块信息显示等轴测方块预览 + 中文名；方块实体另有预览。实体图 141 条映射（135 张 PNG；Minecraft Wiki CC BY-NC-SA 3.0 + 游戏玩家渲染，见 `assets/entities/ATTRIBUTION.md` / `COVERAGE.md`）；中文名取自游戏 `zh_CN.lang`（内置表：物品 590 / 方块 1006 / 实体 143 条）。
+- **界面平滑滚动**：主窗口、设置页、群系列表、HSA 列表 / 扫描结果、NBT 树统一缓动滚动（`1-exp(-dt*14)`，阈值与上帧滚动范围钳制；左键、文本输入、弹窗、Ctrl+滚轮让位；设置项「界面平滑滚动（列表 / 设置页 / NBT 树）」）；独立窗口页面级内容仍为原生滚动。
+- **地图光标大小**：设置 →「地图光标」50%–200% 滑块（5% 步进，默认 100%），下方实时预览 4 种光标（选区 / 加选 / 减选 / 移动）；仅影响地图自绘光标，与拖动 1.08× 高亮相乘，热点仍锚定鼠标；保存到 `ui.json` 的 `cursorScale`。
+- **窄页面自动换行**：主窗口 / 设置 / 区块(HSA) / 群系 / 结构 的按钮与复选框在行宽不足时自动换行（`ui/UiLayout.h`），不再被右侧边框遮住；设置页长说明自动折行；HSA 行重排并保留完整悬停提示。
+- **关闭淡出**：通过 X / Esc / 快捷键关闭编辑器时 0.20s 淡出（主窗口 + 独立窗口 + 自绘内容统一遮罩，关闭期间屏蔽交互；淡出中再按快捷键取消并淡回）；关闭「界面动画」时仍为立即关闭；物品栏弹窗会在关闭 / 切页 / 折叠时安全清理（外部关闭与补全重置改为渲染线程处理，避免与游戏输入线程竞态）。
+- **图标与数据**：物品图标运行时从游戏资源包读取，内置 122 项 Bedrock 命名别名（`bow→bow_standby`、`golden_apple→apple_golden`、`acacia_boat→boat_acacia`、`wooden_sword→wood_sword`、`light_gray_dye→dye_powder_silver` 等）；方块预览用顶面 + 侧面贴图合成等轴测方块；未命中图标显示「?」占位，仍可编辑。
+
+### v1.9.0 验证与已知限制
+
+- 实机（26.60 `BediT85` 副本）：根标签导出 / 导入（含命名弹窗）；物品栏弹窗（网格 / 图标 / 选格 / 补全候选 Tab 套用 / 添加 / 删除 / 自动应用 / 关闭）；实体列表与详情、方块预览、设置光标滑块与 4 光标预览、窄窗口换行、关闭淡出；图标别名探针 16/16 命中。
+- 未逐项实机：方块实体预览（需含方块实体的方块；与方块预览共用 `blockIcon` 路径）、平滑滚动的主观流畅度、HSA / Chunk 窄窗换行逐按钮、26.51 实机（同源已构建）。
+- 玩家物品栏修改仅内存验证（未写入世界；测试副本已删）。
 
 ## 注意
 
