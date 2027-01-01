@@ -1582,7 +1582,7 @@ void NbtTreeView::drawRowSelection(std::string const& path) {
 // ---------------------------------------------------------------------------
 
 void NbtTreeView::draw() {
-    // 上一帧滚轮是否落在数值框：本帧树（平滑滚动 / 原生滚动）必须让位；本帧绘制数值框时会重新置位。
+    // 上一帧滚轮是否由“编辑中的数值框”接管：本帧树（平滑滚动 / 原生滚动）必须让位；本帧绘制数值框时会重新置位。
     // 注意要先保存上一帧值再清零，供后面的平滑滚动块与 EndChild 后的滚轮键释放使用。
     bool const wheelOverNumericPrev = mWheelOverNumeric;
     mWheelOverNumeric               = false;
@@ -1628,7 +1628,7 @@ void NbtTreeView::draw() {
     char const* const kKeyHint  =
         "快捷键：Ctrl+Z 撤销 · Ctrl+Y / Ctrl+Shift+Z 重做 · Ctrl+C 复制 · Ctrl+X 剪切 · Ctrl+V 粘贴 · Delete 删除"
         "（先右键点选 / 按住右键拖动刷选节点；Ctrl+V 粘贴到当前右键目标：Compound 子项按同名覆盖，List 末尾追加元素）。"
-        "数值框：悬停或编辑时滚轮加减（Shift 加速）；长按 - / + 连续加减，越按越快。"
+        "数值框：点击进入编辑（框内有焦点）后滚轮加减（Shift 加速）；仅悬停不会改值；长按 - / + 连续加减，越按越快。"
         "标签旁的中文注解参考 Minecraft Wiki《基岩版存档格式》（实体 / 方块实体 / 物品格式）；悬停注解可看详细说明，可用工具栏「中文注解」开关。";
     if (hints::inlineDesc()) {
         ImGui::TextColored(UiTheme::getInstance().warnText(), "%s", kReadHint);
@@ -1706,7 +1706,7 @@ void NbtTreeView::draw() {
     bool  applyNextScroll = false;
     {
         ImGuiIO& io = ImGui::GetIO();
-        // 滚轮归数值框（上一帧悬停 / 编辑中的数值框）：本帧树不能跟着滚，
+        // 滚轮归数值框（上一帧正在编辑的数值框）：本帧树不能跟着滚，
         // 若上一帧还有残余平滑缓动，也一并中止，保持当前滚动位置。
         bool const wheelOnNumeric = wheelOverNumericPrev && io.MouseWheel != 0.0f;
         bool const wheelNow = smoothScroll && mTreeHovered && io.MouseWheel != 0.0f && !io.WantTextInput
@@ -2235,12 +2235,13 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
         runButton(+1, incId, incPressed, incActivated, incActive);
 
         if ((decHovered || incHovered) && !sStepperHold.active) {
-            hints::tooltip("长按连续加减，越按越快；滚轮也可调值（Shift 加速）");
+            hints::tooltip("长按连续加减，越按越快；点击数字框进入编辑后，滚轮也可调值（Shift 加速）");
         }
     };
 
     // ---- 数值框滚轮 ----
-    // 滚轮方向与归属：悬停数值框，或正在编辑（鼠标位于树内）时生效；弹窗打开 / 其它文本输入框正在编辑时不抢滚轮。
+    // 滚轮方向与归属：仅当数值框处于“编辑中”（鼠标点击进入、焦点在框内）时生效；仅悬停不改值，避免误改其它数值；
+    // 弹窗打开时不抢滚轮。认领滚轮键（SetItemKeyOwner）让 ImGui 下一帧对子窗口的原生滚动跳过；平滑滚动则用 mWheelOverNumeric 让位。
     // 认领滚轮键（SetItemKeyOwner）让 ImGui 下一帧对子窗口的原生滚动跳过；平滑滚动则用 mWheelOverNumeric 让位。
     struct WheelHit {
         ImGuiID id      = 0;
@@ -2254,13 +2255,9 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
         h.id      = ImGui::GetItemID();
         h.active  = ImGui::IsItemActive();
         h.hovered = ImGui::IsItemHovered();
-        if (!h.hovered && !(h.active && mTreeHovered)) return h;
+        // 仅“点击进入编辑”后（InputText/InputScalar 处于活动状态）才允许滚轮调值；仅悬停不改值（防止滚动误改其它数值）
+        if (!h.active) return h;
         if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup | ImGuiPopupFlags_AnyPopupLevel)) {
-            h.hovered = false;
-            return h;
-        }
-        if (io.WantTextInput && !h.active) {
-            // 其它文本输入框正在编辑：滚轮仍归它（树也不抢）；当前数值框自己激活时允许
             h.hovered = false;
             return h;
         }
@@ -2622,7 +2619,7 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
 
     // 数值框悬停提示（长按 -/+ 的提示在按钮悬停时单独显示）
     if (showNumericTip) {
-        hints::tooltip("滚轮可调值（Shift 加速）");
+        hints::tooltip("点击数字框进入编辑后，滚轮可调值（Shift 加速）");
     }
 }
 } // namespace bedieditor

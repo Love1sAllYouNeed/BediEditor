@@ -90,7 +90,7 @@ void EditorWindow::draw() {
     // 主窗口不可见（折叠）时跳过本帧主窗口内容；独立页签窗口仍在下面继续绘制
     if (visible) {
         if (ImGui::BeginMenuBar()) {
-            ImGui::TextUnformatted("BediEditor 1.8.0");
+            ImGui::TextUnformatted("BediEditor 1.8.1");
             ImGui::EndMenuBar();
         }
 
@@ -836,7 +836,8 @@ ImGui::TextWrapped(
             "各 NBT 编辑界面（树形 / SNBT）顶部都有该提示。"
         );
         ImGui::TextWrapped(
-            "数值编辑：鼠标悬停或已选中数字输入框时，滚轮可直接加减数值（Shift 加速：整数 ±10、浮点 ±1、十六进制 ±0x10）；"
+            "数值编辑：先鼠标点击数字输入框进入编辑（框内有焦点），再滚轮直接加减数值（Shift 加速：整数 ±10、浮点 ±1、十六进制 ±0x10）；"
+            "仅悬停不会改值（避免滚动列表时误改其它数值）；点击其他位置或按 Enter/Esc 退出编辑后恢复普通滚动；"
             "行内 -/+ 按钮支持长按连续加减，按得越久越快（0.35s 后开始连发，间隔 0.11s→0.025s，步长 1→2→3→5→10，浮点按 0.1×步长）；一次长按只记一步撤销。"
         );
         ImGui::TextWrapped(

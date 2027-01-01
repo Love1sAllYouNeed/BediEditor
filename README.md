@@ -1,6 +1,6 @@
 <p align="center"><img src="logo.png" width="128" alt="BediEditor logo"></p>
 
-# BediEditor 1.8.0（Minecraft 1.26.51 兼容版）
+# BediEditor 1.8.1（Minecraft 1.26.51 兼容版）
 
 Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 模组，ImGui 界面）。
 功能对齐 BedrockMap：地图、群系编辑、HSA（结构刷怪点）、区块复制粘贴、结构导出/导入、
@@ -8,7 +8,7 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 
 - **本分支**：`mc-1.26.51`（根目录布局；26.60 主线在 [`main`](https://github.com/Love1sAllYouNeed/BediEditor/tree/main) 分支）
 - **兼容版本**：Minecraft **1.26.51.x** + LeviLamina Client **26.51.9**
-  （对应发布包 `BediEditor-v1.8.0-mc1.26.51-ll26.51.9.zip`，与 26.60 构建在同一个 Release）
+  （对应发布包 `BediEditor-v1.8.1-mc1.26.51-ll26.51.9.zip`，与 26.60 构建在同一个 Release）
 - 本版 DLL SHA-256：`4ED47C76AD2691728F5B9C95675836291CCBFF0FEE83E8A9A9BB1500D48CDF54`
 - 与 `main`（26.60）的功能/源码差异只有 2 个文件（客户端钩子入口、`BlockType::mMaterial` 兼容），
   详见 `docs/PORTING-26.51.md`。
@@ -20,7 +20,7 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 ### LeviLauncher / LeviMC 或 lip（推荐）
 
 - **LeviLauncher**：资源中心 → **LeviMC** → 搜索 `BediEditor` → 选择实例安装。默认变体为 1.26.60 构建；**1.26.51 实例请在模组页面把变体切到 `26_51`**。
-- 仓库账号已由 `damnminecraftxyzxyzxyz-ship-it` 改名为 `Love1sAllYouNeed`（旧链接重定向）。**自 v1.5.0 起 lip 包 ID / 资源页地址迁移到新用户名** `github.com/Love1sAllYouNeed/BediEditor`；1.0.1–1.4.0 历史版本也已于 2026-12-25 统一归档到新 ID 下（版本列表 1.0.1–1.8.0 中除已撤回的 v1.5.2 外（v1.5.3 有已知问题，建议用 v1.8.0）；旧 ID 页不再保留）；旧 ID 安装的用户请安装新 ID 的 v1.5.0+。
+- 仓库账号已由 `damnminecraftxyzxyzxyz-ship-it` 改名为 `Love1sAllYouNeed`（旧链接重定向）。**自 v1.5.0 起 lip 包 ID / 资源页地址迁移到新用户名** `github.com/Love1sAllYouNeed/BediEditor`；1.0.1–1.4.0 历史版本也已于 2026-12-25 统一归档到新 ID 下（版本列表 1.0.1–1.8.1 中除已撤回的 v1.5.2 外（v1.5.3 有已知问题，建议用 v1.8.1）；旧 ID 页不再保留）；旧 ID 安装的用户请安装新 ID 的 v1.5.0+。
 - **lip**：`lip install github.com/Love1sAllYouNeed/BediEditor`（默认 1.26.60）或 `lip install github.com/Love1sAllYouNeed/BediEditor#26_51`（1.26.51）；旧包 ID 仍可安装旧版本。
 - 资源页：<https://levimc.org/zh-Hans/mods/github.com/Love1sAllYouNeed/BediEditor/>（包文件为仓库根 `lip.toml`，两个变体分别对应 1.26.60 与 1.26.51 构建；旧资源页保留旧版本并指向新页）。
 
@@ -55,7 +55,7 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
   **读取列表**：读取到的 HSA 放进可滚动列表（可拖动分隔条调整高度 80–600 px，默认 200 px；同群系列表），重复项逐个列出并显示数量；扫描结果同样可滚动；添加后列表自动刷新。
 - **区块**：地图选区块 → 复制 / 粘贴（方块、方块实体、HSA）；需服务端已加载。
 - **结构**：选区（X/Z + Y 范围）导出/导入 `.mcstructure`（方块调色板 + 状态 + 方块实体 + 实体）。
-- **NBT 数值编辑**：悬停/选中数字输入框滚轮调值（Shift 加速）；行内 `-`/`+` 长按连续加减、越按越快（一次长按一步撤销）；NBT 标签中文注解。
+- **NBT 数值编辑**：点击数字输入框进入编辑后滚轮调值（Shift 加速；仅悬停不改值、列表照常滚动）；行内 `-`/`+` 长按连续加减、越按越快（一次长按一步撤销）；NBT 标签中文注解。
 - **地图选区光标**：普通十字 / 加选 + / 减选 − / 移动选区（指针+虚线选框）。
 - **方块信息**：方块名/坐标/群系 + 方块实体 NBT 树形编辑（搜索、十六进制、行内编辑、多选右键菜单、片段、SNBT 文本；`Ctrl+Z` 撤销 / `Ctrl+Y` 重做 / `Ctrl+C` 复制 / `Ctrl+X` 剪切 / `Ctrl+V` 粘贴 / `Delete` 删除，工具栏也有撤销/重做；粘贴到 List 追加元素、粘贴到 Compound 按同名 key 覆盖；行内输入框宽度自适应字号与数值，数值步进按钮为自绘 -/+ 不挤占输入框）；每个 NBT 编辑界面顶部提示「建议在每次编辑前重新读取一次」。
 - **实体 / 玩家**：附近实体列表与 NBT 编辑；本地玩家 NBT 编辑 / 坐标 / 生命等。
