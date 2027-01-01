@@ -19,7 +19,8 @@ namespace bedieditor {
 // + 左键拖动平移、右键选取（点选/双击选整区块/PS 风格矩形选框：新建/加选/减选，可叠成任意直角多边形区域）
 // + Ctrl+右键单击切换多点选 / Ctrl+右键拖动连续多选方块（橙色点，不加选框）；Ctrl+Shift/Alt+右键拖动（未按在选区上）仍可加/减选框
 // + Ctrl+Shift 或 Ctrl+Alt + 右键按住选区拖动 = 整体平移选区（不改变形状；悬停/拖动时选区边框加粗发光并有动画）
-// + 选区交互自绘鼠标光标：普通十字 / 十字+加号 / 十字+减号 / 指针+虚线小选框（悬停地图画布或地图拖拽捕获期间替换软件光标）
+// + 选区交互自绘鼠标光标：普通十字 / 十字+加号 / 十字+减号 / 指针+虚线小选框（悬停地图画布或地图拖拽捕获期间替换软件光标；
+//   大小由设置项 cursorScale 控制，0.5..2.0，默认 1.0，可实时预览）
 // + 滚轮缩放 + 悬停信息；设置项「地图左右键互换」开启时平移与选取按键互换（仅地图内）
 class MapView {
 public:
@@ -81,6 +82,16 @@ public:
     enum class SelMode { Replace, Add, Subtract };
     SelMode selMode() const { return mSelMode; }
     void    setSelMode(SelMode m) { mSelMode = m; }
+
+    // ---- 自绘选区光标大小 / 预览（设置页「地图光标」）----
+    // 当前地图选区光标缩放（读取 UiTheme::settings().cursorScale 并钳制到 0.5..2.0；默认 1.0）
+    float cursorScale() const;
+    // 用与地图画布相同的矢量绘制代码在任意位置 / 缩放 / 类型预览选区光标：
+    //   kind: 0=选区（十字） 1=加选（十字+加号） 2=减选（十字+减号） 3=移动（指针+虚线选框）
+    //   scale: 光标缩放（设置页传入 cursorScale；拖动中的 1.08× 高亮放大由运行时另外叠加）
+    //   glow: true 时叠加主题色光晕（与拖动中的高亮样式一致）
+    // 直接画到调用方提供的 ImDrawList 上（如设置页预览框 / 子窗口），不修改任何地图状态。
+    static void drawCursorPreview(ImDrawList* dl, ImVec2 center, int kind, float scale, bool glow = false);
 
     struct Selection {
         bool valid = false;

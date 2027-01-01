@@ -2,8 +2,10 @@
 
 #include "diag/Log.h"
 #include "helper/InputHandler.h"
-#include "ui/UiHints.h"
 #include "ui/EditorWindow.h"
+#include "ui/MapView.h"
+#include "ui/UiHints.h"
+#include "ui/UiLayout.h"
 #include "ui/UiTheme.h"
 
 #include <imgui.h>
@@ -18,11 +20,11 @@ namespace {
 
 ImU32 toU32(ImVec4 const& c) { return ImGui::ColorConvertFloat4ToU32(c); }
 
-// 选中态按钮：当前项用主题色底 + 自动对比文字
+// 选中态按钮：当前项用主题色底 + 自动对比文字；ui::Button 在窄窗口下自动换行
 bool optionButton(char const* label, char const* id, bool active) {
     ImGui::PushID(id);
     if (active) UiTheme::pushAccentButton();
-    bool const clicked = ImGui::Button(label);
+    bool const clicked = ui::Button(label);
     if (active) UiTheme::popAccentButton();
     ImGui::PopID();
     return clicked;
@@ -41,7 +43,7 @@ void SettingsPanel::draw() {
     bool        changed = false;
 
     char const* const intro = "修改即时生效，并自动保存到 mods/BediEditor/ui.json（换世界/重启后保留）。";
-    if (hints::inlineDesc()) ImGui::TextDisabled("%s", intro);
+    if (hints::inlineDesc()) ui::TextDisabled("%s", intro);
 
     // ---- 外观模式 ----
     char const* const modeDesc = "深色适合夜晚/暗色场景；浅色适合白天与截图展示。切换时整套配色平滑渐变（可在「界面动画」里关闭）。";
@@ -59,7 +61,7 @@ void SettingsPanel::draw() {
     hints::tipLast(modeDesc);
     if (hints::inlineDesc()) {
         ImGui::SameLine();
-        ImGui::TextDisabled("%s", modeDesc);
+        ui::TextDisabled("%s", modeDesc);
     }
 
     // ---- 主题颜色 ----
@@ -70,6 +72,7 @@ void SettingsPanel::draw() {
     ImGui::TextUnformatted("预设：");
     for (int i = 0; i < UiTheme::kAccentPresetCount; ++i) {
         ImGui::SameLine(0.0f, 6.0f);
+        ui::wrapIfNeeded(28.0f); // 窄窗口时色块自动换行，避免被右侧边框遮住
         ImGui::PushID(i);
         ImVec2 const sz(28.0f, 28.0f);
         bool const   clicked = ImGui::InvisibleButton("##accent", sz);
@@ -96,11 +99,12 @@ void SettingsPanel::draw() {
         ImGui::PopID();
     }
     ImGui::SameLine();
-    ImGui::TextDisabled("当前：%s", UiTheme::accentPresetName(s.accentIdx));
+    ui::TextDisabled("当前：%s", UiTheme::accentPresetName(s.accentIdx));
 
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("自定义：");
     ImGui::SameLine();
+    ui::wrapIfNeeded(170.0f);
     ImGui::SetNextItemWidth(170.0f);
     if (ImGui::ColorEdit3("##customAccent", s.accentRgb, ImGuiColorEditFlags_DisplayRGB | ImGuiColorEditFlags_AlphaPreviewHalf)) {
         s.accentIdx = UiTheme::kCustomAccentIndex;
@@ -109,13 +113,13 @@ void SettingsPanel::draw() {
     hints::tipLast("点击色块打开取色器；改动后自动切到「自定义」");
     if (hints::inlineDesc()) {
         ImGui::SameLine();
-        ImGui::TextDisabled("点击色块打开取色器；改动后自动切到「自定义」");
+        ui::TextDisabled("点击色块打开取色器；改动后自动切到「自定义」");
     }
-    ImGui::ColorButton("##accentPreview", theme.accent(), ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoDragDrop, ImVec2(80.0f, 20.0f));
+    ui::ColorButton("##accentPreview", theme.accent(), ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoDragDrop, ImVec2(80.0f, 20.0f));
     hints::tipLast(accentDesc);
     if (hints::inlineDesc()) {
         ImGui::SameLine();
-        ImGui::TextDisabled("%s", accentDesc);
+        ui::TextDisabled("%s", accentDesc);
     }
 
     // ---- 顶部导航栏 ----
@@ -137,13 +141,12 @@ void SettingsPanel::draw() {
     }
     hints::tipLast(navDesc);
     ImGui::SameLine();
-    if (ImGui::Button("重置导航栏布局")) EditorWindow::getInstance().resetTabLayout();
+    if (ui::Button("重置导航栏布局")) EditorWindow::getInstance().resetTabLayout();
     hints::tipLast("恢复原始页签顺序（地图 方块信息 实体 玩家 结构 区块 群系 设置 关于）、把所有独立窗口合并回主窗口、并回到地图页；同时清除已保存的页签布局。不小心把页签拖出/弄丢时点这里即可恢复。");
     if (hints::inlineDesc()) {
-        ImGui::SameLine();
-        ImGui::TextDisabled("胶囊导航：点击或按住拖动切换页面（不排序 / 不分离）；经典页签：点击切换 + 拖动排序 / 拖出为新窗口 / 拖回合并");
-        ImGui::TextDisabled("经典页签支持浏览器式操作：按住页签左右拖动调整顺序；拖出主窗口 → 新窗口；把新窗口的页签或标题栏拖回主窗口 → 合并（均带动画）；切到胶囊导航会自动合并所有独立窗口。");
-        ImGui::TextDisabled("「重置导航栏布局」：恢复原始顺序、合并所有独立窗口、回到地图页，并清除保存的页签布局。");
+        ui::TextDisabled("胶囊导航：点击或按住拖动切换页面（不排序 / 不分离）；经典页签：点击切换 + 拖动排序 / 拖出为新窗口 / 拖回合并");
+        ui::TextDisabled("经典页签支持浏览器式操作：按住页签左右拖动调整顺序；拖出主窗口 → 新窗口；把新窗口的页签或标题栏拖回主窗口 → 合并（均带动画）；切到胶囊导航会自动合并所有独立窗口。");
+        ui::TextDisabled("「重置导航栏布局」：恢复原始顺序、合并所有独立窗口、回到地图页，并清除保存的页签布局。");
     }
 
     // ---- 字体大小 ----
@@ -151,14 +154,14 @@ void SettingsPanel::draw() {
     hints::section("字体大小", fontDesc);
     int fs = static_cast<int>(std::lround(std::clamp(s.fontSize, static_cast<float>(UiTheme::kMinFontSize), static_cast<float>(UiTheme::kMaxFontSize))));
     ImGui::SetNextItemWidth(240.0f);
-    if (ImGui::SliderInt("##fontSize", &fs, UiTheme::kMinFontSize, UiTheme::kMaxFontSize, "%d px")) {
+    if (ui::SliderInt("##fontSize", &fs, UiTheme::kMinFontSize, UiTheme::kMaxFontSize, "%d px")) {
         s.fontSize = static_cast<float>(fs);
         changed    = true;
     }
     hints::tipLast(fontDesc);
     if (hints::inlineDesc()) {
         ImGui::SameLine();
-        ImGui::TextDisabled("范围 %d–%d px（默认 18）；松开滑块后重建字体图集，拖动时先缩放预览", UiTheme::kMinFontSize, UiTheme::kMaxFontSize);
+        ui::TextDisabled("范围 %d–%d px（默认 18）；松开滑块后重建字体图集，拖动时先缩放预览", UiTheme::kMinFontSize, UiTheme::kMaxFontSize);
     }
 
     // ---- 背景不透明度 ----
@@ -167,7 +170,7 @@ void SettingsPanel::draw() {
     hints::section("背景不透明度", opDesc);
     int op = static_cast<int>(std::lround(s.bgOpacity * 100.0f));
     ImGui::SetNextItemWidth(240.0f);
-    if (ImGui::SliderInt("##bgOpacity", &op, 30, 100, "%d%%")) {
+    if (ui::SliderInt("##bgOpacity", &op, 30, 100, "%d%%")) {
         s.bgOpacity = static_cast<float>(op) / 100.0f;
         changed     = true;
     }
@@ -188,7 +191,7 @@ void SettingsPanel::draw() {
             ImGui::PopID();
         }
     }
-    if (hints::inlineDesc()) ImGui::TextDisabled("%s", opDesc);
+    if (hints::inlineDesc()) ui::TextDisabled("%s", opDesc);
 
     // ---- 页面描述与提示 ----
     char const* const descDesc =
@@ -208,23 +211,21 @@ void SettingsPanel::draw() {
     hints::tipLast(descDesc);
     if (hints::inlineDesc()) {
         ImGui::SameLine();
-        ImGui::TextDisabled("保留=控件旁显示说明；精简=隐藏说明文字，悬停控件或 “(?)” 查看");
+        ui::TextDisabled("保留=控件旁显示说明；精简=隐藏说明文字，悬停控件或 “(?)” 查看");
     }
 
     {
         int tp = static_cast<int>(std::lround(s.tooltipOpacity * 100.0f));
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("提示框背景不透明度");
+        ImGui::SameLine();
         ImGui::SetNextItemWidth(240.0f);
-        if (ImGui::SliderInt("##tooltipOpacity", &tp, 30, 100, "%d%%")) {
+        if (ui::SliderInt("##tooltipOpacity", &tp, 30, 100, "%d%%")) {
             s.tooltipOpacity = static_cast<float>(tp) / 100.0f;
             changed          = true;
         }
-        ImGui::SameLine();
-        ImGui::TextUnformatted("提示框背景不透明度");
         hints::tipLast("鼠标悬停提示文字（tooltip）的背景不透明度；30%–100%，默认 96%");
-        if (hints::inlineDesc()) {
-            ImGui::SameLine();
-            ImGui::TextDisabled("（默认 96%%；只影响悬停提示框，不影响右键菜单/弹窗）");
-        }
+        if (hints::inlineDesc()) ui::TextDisabled("（默认 96%%；只影响悬停提示框，不影响右键菜单/弹窗）");
     }
 
     // ---- 布局 ----
@@ -233,27 +234,29 @@ void SettingsPanel::draw() {
     hints::section("布局", layoutDesc);
     {
         int bh = static_cast<int>(std::lround(std::clamp(s.biomeListHeight, UiTheme::kMinBiomeListHeight, UiTheme::kMaxBiomeListHeight)));
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("群系列表高度");
+        ImGui::SameLine();
         ImGui::SetNextItemWidth(240.0f);
-        if (ImGui::SliderInt("##biomeListHeight", &bh, static_cast<int>(UiTheme::kMinBiomeListHeight), static_cast<int>(UiTheme::kMaxBiomeListHeight), "%d px")) {
+        if (ui::SliderInt("##biomeListHeight", &bh, static_cast<int>(UiTheme::kMinBiomeListHeight), static_cast<int>(UiTheme::kMaxBiomeListHeight), "%d px")) {
             s.biomeListHeight = static_cast<float>(bh);
             changed           = true;
         }
-        ImGui::SameLine();
-        ImGui::TextUnformatted("群系列表高度");
         hints::tipLast(layoutDesc);
     }
     {
         int hh = static_cast<int>(std::lround(std::clamp(s.hsaListHeight, UiTheme::kMinHsaListHeight, UiTheme::kMaxHsaListHeight)));
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("HSA 列表高度");
+        ImGui::SameLine();
         ImGui::SetNextItemWidth(240.0f);
-        if (ImGui::SliderInt("##hsaListHeight", &hh, static_cast<int>(UiTheme::kMinHsaListHeight), static_cast<int>(UiTheme::kMaxHsaListHeight), "%d px")) {
+        if (ui::SliderInt("##hsaListHeight", &hh, static_cast<int>(UiTheme::kMinHsaListHeight), static_cast<int>(UiTheme::kMaxHsaListHeight), "%d px")) {
             s.hsaListHeight = static_cast<float>(hh);
             changed         = true;
         }
-        ImGui::SameLine();
-        ImGui::TextUnformatted("HSA 列表高度");
         hints::tipLast("HSA 读取结果列表高度（默认 200 px，80–600）；也可在「区块」页拖动 HSA 列表下方分隔条调整，并随设置保存。");
     }
-    if (hints::inlineDesc()) ImGui::TextDisabled("%s", layoutDesc);
+    if (hints::inlineDesc()) ui::TextDisabled("%s", layoutDesc);
 
     // ---- 地图操作 ----
     char const* const mapCtrlDesc =
@@ -262,58 +265,131 @@ void SettingsPanel::draw() {
         "选区移动：按住 Ctrl+Shift 或 Ctrl+Alt，在选择键（默认右键）按住选区内部或轮廓拖动即可整体平移选区，不改变形状；"
         "悬停/拖动时选区边框会加粗发光并带动画。";
     hints::section("地图操作", mapCtrlDesc);
-    if (ImGui::Checkbox("左右键功能互换（仅地图内）", &s.swapMapButtons)) changed = true;
+    if (ui::Checkbox("地图内左右键互换", &s.swapMapButtons)) changed = true;
     hints::tipLast(mapCtrlDesc);
-    if (hints::inlineDesc()) {
+    if (hints::inlineDesc()) ui::TextDisabled("开：左键=选区 / 右键=平移；关：左键=平移 / 右键=选区（仅地图内生效）");
+
+    // ---- 地图光标 ----
+    char const* const cursorDesc =
+        "调整地图画布上「选区 / 加选 / 减选 / 移动」四种自绘选区光标的大小（50%–200%，默认 100%，步进 5%）；"
+        "只影响地图上的自绘选区光标，不影响系统鼠标指针、页面按钮或其他界面控件。拖动滑块时下方实时预览，改动即时生效并保存。";
+    hints::section("地图光标", cursorDesc);
+    {
+        // 滑块内部用 10..40 表示 50%..200%（每格 5%），右侧显示实际百分比；禁用 Ctrl+点击输入，避免输入隐藏单位
+        int step = std::clamp(
+            static_cast<int>(std::lround(std::clamp(s.cursorScale, UiTheme::kMinCursorScale, UiTheme::kMaxCursorScale) / 0.05f)),
+            10,
+            40
+        );
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("选区光标大小");
         ImGui::SameLine();
-        ImGui::TextDisabled("开：左键=选区 / 右键=平移；关：左键=平移 / 右键=选区（仅地图内生效）");
+        ImGui::SetNextItemWidth(240.0f);
+        ui::wrapIfNeeded(ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcItemWidth()); // 放不下时滑块换到下一行
+        if (ImGui::SliderInt("##cursorScale", &step, 10, 40, "", ImGuiSliderFlags_NoInput)) {
+            s.cursorScale = std::clamp(static_cast<float>(step) * 0.05f, UiTheme::kMinCursorScale, UiTheme::kMaxCursorScale);
+            changed       = true;
+        }
+        hints::tipLast(cursorDesc);
+        ImGui::SameLine();
+        int const pctShown = static_cast<int>(std::lround(std::clamp(s.cursorScale, UiTheme::kMinCursorScale, UiTheme::kMaxCursorScale) * 100.0f));
+        ui::Text("%d%%", pctShown);
+        if (hints::inlineDesc()) {
+            ui::TextDisabled("50%%–200%%（默认 100%%，步进 5%%）；拖动滑块时下方实时预览四种光标；仅影响地图画布上的自绘选区光标，不影响系统鼠标指针、按钮与 NBT 数值框滚轮");
+        }
+
+        // 实时预览框：四种光标按当前大小、用 MapView 的同一套矢量绘制代码绘制；窄窗口自动换列（内容过高时框内可滚动）
+        float const       sc     = MapView::getInstance().cursorScale();
+        ImGuiStyle const& style  = ImGui::GetStyle();
+        float const       gap    = 6.0f;
+        float const       availW = ImGui::GetContentRegionAvail().x;
+        // 预估子窗口内部宽度（预留纵向滚动条：宁可少排一列也不横向溢出）
+        float const estInner = std::max(60.0f, availW - style.WindowPadding.x * 2.0f - style.ChildBorderSize * 2.0f - style.ScrollbarSize);
+        float const cellW    = std::max(78.0f, 39.0f * sc + 28.0f);
+        float const cursorH  = std::max(48.0f, 40.0f * sc + 14.0f);
+        float const labelH   = ImGui::GetTextLineHeight();
+        float const cellH    = cursorH + labelH + 4.0f;
+        int const   cols     = std::clamp(static_cast<int>((estInner + gap) / (cellW + gap)), 1, 4);
+        int const   rows     = (4 + cols - 1) / cols;
+        float const previewH = static_cast<float>(rows) * cellH + static_cast<float>(rows - 1) * style.ItemSpacing.y
+                             + style.WindowPadding.y * 2.0f + style.ChildBorderSize * 2.0f + 6.0f;
+        ImGui::BeginChild("##cursorPreview", ImVec2(0.0f, previewH), ImGuiChildFlags_Borders);
+        {
+            ImDrawList*      dl = ImGui::GetWindowDrawList();
+            char const* const labels[4] = {"选区", "加选", "减选", "移动"};
+            for (int i = 0; i < 4; ++i) {
+                int const col = i % cols;
+                if (col > 0) ImGui::SameLine(0.0f, gap);
+                ImGui::Dummy(ImVec2(cellW, cellH));
+                ImVec2 const p0     = ImGui::GetItemRectMin();
+                ImVec2 const center(p0.x + cellW * 0.5f, p0.y + cursorH * 0.5f);
+                // 让光标包围盒在格内大致居中：十字 x -16..+23 / y -16..+24；移动 x 0..25 / y 0..28
+                float const  bx     = (i == 3) ? 12.5f : 3.5f;
+                float const  by     = (i == 3) ? 14.0f : 4.0f;
+                ImVec2 const origin(center.x - bx * sc, center.y - by * sc);
+                MapView::drawCursorPreview(dl, origin, i, sc);
+                ImVec2 const ls = ImGui::CalcTextSize(labels[i]);
+                dl->AddText(
+                    ImVec2(p0.x + (cellW - ls.x) * 0.5f, p0.y + cursorH + 1.0f),
+                    ImGui::GetColorU32(ImGuiCol_Text),
+                    labels[i]
+                );
+            }
+        }
+        ImGui::EndChild();
     }
 
     // ---- 界面动画 ----
     char const* const animDesc =
         "关闭总开关后全部动画立即关闭；总开关开启时可逐项切换。关闭某项后对应效果立即到位/静止，不影响功能。";
     hints::section("界面动画", animDesc);
-    if (ImGui::Checkbox("启用界面动画（总开关）", &s.animations)) changed = true;
+    if (ui::Checkbox("启用界面动画（总开关）", &s.animations)) changed = true;
     hints::tipLast(animDesc);
     ImGui::SameLine();
-    if (ImGui::SmallButton("全部开启")) {
+    if (ui::SmallButton("全部开启")) {
         s.animations = true;
         s.animTheme = s.animPage = s.animNav = s.animMap = s.animMarch = s.animBlink = s.animScroll = true;
         changed = true;
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("全部关闭")) {
+    if (ui::SmallButton("全部关闭")) {
         s.animTheme = s.animPage = s.animNav = s.animMap = s.animMarch = s.animBlink = s.animScroll = false;
         changed = true;
     }
     if (hints::inlineDesc()) {
-        ImGui::SameLine();
-        ImGui::TextDisabled("主题渐变 · 页面淡入 · 导航胶囊滑动 · 页签拖动滑动 · 窗口淡入与分离/合并 · 地图平滑缩放/跟随 · 选框流动虚线 · 「已修改」闪烁提示 · NBT 树平滑滚动");
+        ui::TextDisabled("主题渐变 · 页面淡入/关闭淡出 · 导航胶囊滑动 · 页签拖动滑动 · 窗口淡入与分离/合并 · 地图平滑缩放/跟随 · 选框流动虚线 · 「已修改」闪烁提示 · 界面平滑滚动（设置页 / 列表 / NBT 树）");
     }
     {
         bool const master = s.animations;
         struct AnimItem {
             char const* label;
+            char const* suffix; // 可选：跟在复选框后的补充说明（自动换行；用于长标签，避免整行被右边框截断）
             char const* hint;
             bool*       value;
         };
-        AnimItem const items[] = {
-            {"主题 / 主题色渐变", "深/浅色、主题色、背景不透明度变化时整套配色约 0.25s 平滑过渡", &s.animTheme},
-            {"页面 / 窗口淡入", "切换页面时内容区约 0.18s 淡入；打开编辑器窗口时淡入；经典页签拖出/合并独立窗口时的窗口动画", &s.animPage},
-            {"导航胶囊滑动 / 页签滑动", "切换页面时高亮胶囊滑动到新位置、胶囊导航按住某项时轻微放大；经典页签拖动排序/让位/落位时的滑动与提示条", &s.animNav},
-            {"地图平滑缩放 / 跟随", "滚轮以鼠标为锚点平滑缩放；跟随玩家时平滑移动", &s.animMap},
-            {"选框流动虚线", "地图选区虚线流动；关闭后虚线静止；选区可移动/拖动时的边框加粗发光动画也由它控制", &s.animMarch},
-            {"「已修改」闪烁提示", "NBT 编辑未写入提示闪烁；关闭后常亮", &s.animBlink},
-            {"NBT 树平滑滚动", "NBT 树形编辑界面滚轮滚动带缓动；关闭后直接滚动", &s.animScroll},
+        // 原「NBT 树平滑滚动」→「界面平滑滚动（列表 / 设置页 / NBT 树）」（长名称拆成复选框 + 可换行补充说明）
+        char const* const kSmoothSuffix = "（列表 / 设置页 / NBT 树）";
+        AnimItem const    items[]      = {
+            {"主题 / 主题色渐变", nullptr, "深/浅色、主题色、背景不透明度变化时整套配色约 0.25s 平滑过渡", &s.animTheme},
+            {"页面 / 窗口淡入淡出", nullptr, "切换页面时内容区约 0.18s 淡入；打开编辑器窗口时淡入；关闭编辑器（X / Esc / 快捷键）时约 0.20s 淡出；经典页签拖出/合并独立窗口时的窗口动画", &s.animPage},
+            {"导航胶囊滑动 / 页签滑动", nullptr, "切换页面时高亮胶囊滑动到新位置、胶囊导航按住某项时轻微放大；经典页签拖动排序/让位/落位时的滑动与提示条", &s.animNav},
+            {"地图平滑缩放 / 跟随", nullptr, "滚轮以鼠标为锚点平滑缩放；跟随玩家时平滑移动", &s.animMap},
+            {"选框流动虚线", nullptr, "地图选区虚线流动；关闭后虚线静止；选区可移动/拖动时的边框加粗发光动画也由它控制", &s.animMarch},
+            {"「已修改」闪烁提示", nullptr, "NBT 编辑未写入提示闪烁；关闭后常亮", &s.animBlink},
+            {"界面平滑滚动", kSmoothSuffix, "设置/关于等主窗口内容、群系列表、HSA 读取与扫描列表、NBT 树滚轮滚动带缓动；关闭后恢复原生滚动（独立窗口内的页面内容使用原生滚动，页面内列表仍平滑）", &s.animScroll},
         };
         if (!master) ImGui::BeginDisabled();
         int idx = 0;
         for (auto const& it : items) {
-            if (idx > 0 && (idx % 2) == 0) ImGui::NewLine();
-            else if (idx > 0) ImGui::SameLine(0.0f, 18.0f);
+            bool const ownRow = it.suffix != nullptr; // 长标签单独一行：复选框 + 可换行的补充说明（不 SameLine 即自然换行）
+            if (!ownRow && idx > 0) ImGui::SameLine(0.0f, 18.0f);
             ImGui::PushID(idx);
-            if (ImGui::Checkbox(it.label, it.value)) changed = true;
+            if (ui::Checkbox(it.label, it.value)) changed = true;
             hints::tipLast(it.hint);
+            if (it.suffix) {
+                ImGui::SameLine(0.0f, 4.0f);
+                ui::TextDisabled("%s", it.suffix);
+            }
             ImGui::PopID();
             ++idx;
         }
@@ -337,78 +413,76 @@ void SettingsPanel::draw() {
         ImGui::TextUnformatted("打开/关闭编辑器：");
         ImGui::SameLine();
         if (capturing) {
-            ImGui::TextColored(theme.accent(), "请按下新按键…（Esc 取消）");
+            ui::TextColored(theme.accent(), "请按下新按键…（Esc 取消）");
         } else {
-            ImGui::TextColored(theme.accent(), "%s", InputHandler::keyDisplayName(s.editorKey).c_str());
+            ui::TextColored(theme.accent(), "%s", InputHandler::keyDisplayName(s.editorKey).c_str());
         }
-        ImGui::SameLine();
+        // 按钮另起一行：当前按键 / 捕获提示较长时不会因换行把按钮挤到奇怪位置
         if (!capturing) {
-            if (ImGui::Button("更改快捷键")) InputHandler::beginKeyCapture();
+            if (ui::Button("更改快捷键")) InputHandler::beginKeyCapture();
             hints::tipLast(keyDesc);
         } else {
-            if (ImGui::Button("取消捕获")) InputHandler::cancelKeyCapture();
+            if (ui::Button("取消捕获")) InputHandler::cancelKeyCapture();
         }
         ImGui::SameLine();
-        if (ImGui::Button("恢复默认 M")) {
+        if (ui::Button("恢复默认 M")) {
             s.editorKey = 0x4D;
             InputHandler::cancelKeyCapture();
             changed = true;
         }
         hints::tipLast("恢复默认快捷键 M（0x4D）");
-        if (hints::inlineDesc()) ImGui::TextDisabled("%s", keyDesc);
+        if (hints::inlineDesc()) ui::TextDisabled("%s", keyDesc);
     }
 
     // ---- 预览 ----
     ImGui::SeparatorText("预览");
-    ImGui::BeginChild("##themePreview", ImVec2(0.0f, 104.0f), ImGuiChildFlags_Borders);
-    ImGui::Text("预览文字：BediEditor 世界编辑器 · 中文 Aa 123 · 当前 %d px", fs);
-    ImGui::Button("普通按钮");
+    ImGui::BeginChild("##themePreview", ImVec2(0.0f, 132.0f), ImGuiChildFlags_Borders);
+    ui::Text("预览文字：BediEditor 世界编辑器 · 中文 Aa 123 · 当前 %d px", fs);
+    ui::Button("普通按钮");
     hints::tipLast("将鼠标悬停在带说明的控件或 “(?)” 上，即可看到提示（提示框背景不透明度可调）");
     ImGui::SameLine();
     UiTheme::pushAccentButton();
-    ImGui::Button("主题色按钮");
+    ui::Button("主题色按钮");
     UiTheme::popAccentButton();
     hints::tipLast("主题色按钮：使用当前主题色填充，文字自动取对比色");
     ImGui::SameLine();
     ImGui::BeginDisabled();
-    ImGui::Button("禁用按钮");
+    ui::Button("禁用按钮");
     ImGui::EndDisabled();
     ImGui::SameLine();
     static bool demoCheck = true;
-    ImGui::Checkbox("复选框", &demoCheck);
+    ui::Checkbox("复选框", &demoCheck);
     ImGui::SameLine();
     static float demoVal = 0.62f;
     ImGui::SetNextItemWidth(140.0f);
-    ImGui::SliderFloat("##demo", &demoVal, 0.0f, 1.0f, "%.0f%%");
+    ui::SliderFloat("##demo", &demoVal, 0.0f, 1.0f, "%.0f%%");
     ImGui::SameLine();
+    ui::wrapIfNeeded(120.0f);
     ImGui::ProgressBar(demoVal, ImVec2(120.0f, 0.0f), "62%");
     ImGui::EndChild();
 
     ImGui::Separator();
-    if (ImGui::Button("恢复默认设置")) {
+    if (ui::Button("恢复默认设置")) {
         theme.resetDefaults();
         changed = false;
     }
-    hints::tipLast("默认：深色 · 靛蓝 · 胶囊导航 · 精简描述 · 18 px · 背景 94% · 提示框 96% · 群系列表 180 px · 动画全开 · 快捷键 M · NBT 中文注解开");
-    if (hints::inlineDesc()) {
-        ImGui::SameLine();
-        ImGui::TextDisabled("默认：深色 · 靛蓝 · 胶囊导航 · 精简描述 · 18 px · 背景 94%% · 提示框 96%% · 动画全开 · 快捷键 M · NBT 中文注解开");
-    }
+    hints::tipLast("默认：深色 · 靛蓝 · 胶囊导航 · 精简描述 · 18 px · 背景 94% · 提示框 96% · 群系列表 180 px · HSA 列表 200 px · 地图光标 100% · 动画全开 · 快捷键 M · NBT 中文注解开");
     ImGui::SameLine();
-    if (ImGui::SmallButton("关于界面设置")) {
+    if (ui::SmallButton("关于界面设置")) {
         ImGui::OpenPopup("##settingsHelp");
     }
     hints::tipLast(intro);
+    if (hints::inlineDesc()) ui::TextDisabled("默认：深色 · 靛蓝 · 胶囊导航 · 精简描述 · 18 px · 背景 94%% · 提示框 96%% · 群系列表 180 px · HSA 列表 200 px · 地图光标 100%% · 动画全开 · 快捷键 M · NBT 中文注解开");
     if (ImGui::BeginPopup("##settingsHelp")) {
         ImGui::PushTextWrapPos(480.0f);
         ImGui::TextUnformatted(
             "设置保存在 mods/BediEditor/ui.json；退出世界不会重置。"
             "字体大小通过重建微软雅黑字体图集实现（14–24 px），全部界面同步缩放；"
             "主题色影响标题栏/顶部导航/当前页签/按钮高亮/复选框/滑块/NBT 选中行等；"
-            "深/浅色与主题色切换、页面切换、导航胶囊滑动与按住放大、页签拖动/分离合并、地图缩放/跟随、选框流动与选区移动加粗动画、闪烁提示、NBT 树滚动均可在「界面动画」里逐项开关；"
+            "深/浅色与主题色切换、页面切换与关闭淡出、导航胶囊滑动与按住放大、页签拖动/分离合并、地图缩放/跟随、选框流动与选区移动加粗动画、闪烁提示、界面平滑滚动（设置页/列表/NBT 树）均可在「界面动画」里逐项开关；"
             "导航栏布局可在「顶部导航栏」点「重置导航栏布局」恢复原始顺序并合并所有独立窗口；"
             "地图内左右键可在「地图操作」里互换（仅地图内）：选区移动 = Ctrl+Shift 或 Ctrl+Alt + 选择键按住选区拖动；"
-
+            "「地图光标」可调选区光标大小（50%–200%，默认 100%）并实时预览选区 / 加选 / 减选 / 移动四种光标，只影响地图画布上的自绘选区光标；"
             "「页面描述与提示」可切换“保留文字描述 / 精简为悬停提示”，并单独调整提示框背景不透明度；"
             "群系列表高度可在「群系」页拖动分隔条或在本页「布局」里调整；经典页签的排序与独立窗口位置/大小会随 ui.json 持久化；"
             "「编辑器快捷键」可把打开/关闭编辑器的按键从默认 M 改成其它键（Esc 始终可关闭）；"

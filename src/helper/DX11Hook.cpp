@@ -3,6 +3,7 @@
 #include "diag/Log.h"
 #include "helper/InputHandler.h"
 #include "ui/EditorWindow.h"
+#include "ui/GameAssets.h"
 #include "ui/UiTheme.h"
 #include "world/WorldData.h"
 
@@ -133,6 +134,7 @@ void removeWndProcHook() {
 
 void shutdownImGui() {
     if (g_initialized) {
+        assets::releaseAll();
         if (g_win32Inited) {
             ImGui_ImplWin32_Shutdown();
             g_win32Inited = false;
@@ -293,6 +295,10 @@ void renderImGuiFrame(ID3D11RenderTargetView* rtv) {
     }
     ImGui_ImplDX11_NewFrame();
     ImGui::NewFrame();
+    if (EditorWindow::getInstance().isOpen()) {
+        assets::frameReset();
+        assets::probe();
+    }
 
     EditorWindow::getInstance().draw();
 

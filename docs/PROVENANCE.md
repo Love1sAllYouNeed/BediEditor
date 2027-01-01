@@ -39,3 +39,10 @@ BediEditor 自身许可证：MIT（`LICENSE`）。
 - Lamium：https://github.com/amatouhake/Lamium （LGPL-3.0-only，仅参考做法）
 - LeviLamina：https://github.com/LiteLDev/LeviLamina
 - xmake-repo：https://github.com/LiteLDev/xmake-repo
+
+## 内置数据与图标资源（v1.9.0）
+
+- **ID / 中文名内置表**（`src/ui/GameIdTables.inc`，物品 590 / 方块 1006 / 实体 143）：由 Minecraft Bedrock 1.26.60.05 自带资源包 `texts/zh_CN.lang` 的 `item.*.name` / `tile.*.name` / `entity.*.name` 键整理，并按 Minecraft Wiki / 游戏 `blocks.json` 校对 Bedrock 真实 ID（如 `appleEnchanted`、`seaLantern`、`pistonArmCollision` 等 camelCase 保留原样）。仅作为客户端 UI 的中文名与候选列表数据；游戏名称与翻译版权归 Mojang Studios / Microsoft 所有。
+- **物品 / 方块图标**：**不随包分发**；运行时通过游戏 `ResourcePackManager` 从当前启用资源包读取 `textures/items/*`、`textures/blocks/*` 贴图并解码（`stb_image`）。内置 122 项命名别名（`src/ui/ItemIconAliases.inc`）仅把 Bedrock 物品 ID 映射到常见贴图文件名（`bow→bow_standby` 等），不包含图像数据；找不到时回退方块等轴测预览 / 刷怪蛋实体图 / 「?」占位。
+- **实体外观图**（`assets/entities/*.png`，135 张、141 条映射）：来自 Minecraft Wiki 实体信息框渲染图（**CC BY-NC-SA 3.0**，署名 / 非商业 / 相同方式共享）与 1 张游戏自带玩家渲染（`minecraftpe/images/steve_forward.png`，© Mojang Studios / Microsoft）；仅用于客户端 UI 图标展示。逐文件来源见 `assets/entities/COVERAGE.md`，许可与修改说明见 `assets/entities/ATTRIBUTION.md`。公开分发资源包时请保留这两份文件并遵守 CC BY-NC-SA 3.0。
+- **ID 图标别名表**与实体映射表为本工程脚本生成的静态数据；如后续替换资源包或升级游戏版本，请重新核对 `COVERAGE.md` 与别名表。

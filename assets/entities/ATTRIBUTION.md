@@ -1,0 +1,24 @@
+# 图标来源与许可（Attribution）
+
+`src/ui/EntityImages.inc` 引用的 `assets/entities/*.png` 仅用于 BediEditor 本地界面中的实体图标显示（非商业、离线静态资源）。
+
+## 1) Minecraft Wiki 渲染图
+
+- 来源：Minecraft Wiki — https://minecraft.wiki （页面/文件标题见 `COVERAGE.md` 表格）
+- 许可：CC BY-NC-SA 3.0 — https://creativecommons.org/licenses/by-nc-sa/3.0/
+- 说明：图标为 Wiki 实体信息框渲染图（`pageimages` 缩略图，约 200 px 宽）；部分为 GIF 动图，本项目仅取首帧并转为 PNG；均去除全透明边缘、保留透明背景，宽度缩放至 ≤200 px。
+- 原始文件/页面列表：见 `COVERAGE.md` 的“全部已配图实体”表（`Minecraft Wiki — <页面或 File: 标题>`）。
+- 修改：裁剪透明边距、缩放、GIF 取首帧、WebP 转 PNG；未修改图像内容。
+
+## 2) Minecraft Bedrock 游戏素材
+
+- `player.png`：来自游戏安装的 `minecraftpe/images/steve_forward.png`（Minecraft Bedrock 1.26.60.05；© Mojang Studios / Microsoft），仅用于玩家（`minecraft:player`）图标。
+- 游戏 `minecraftpe/images` 中另有 `alex_forward.png`、`creeper_forward.png`、`pig_forward.png`、`chicken_forward.png`、`wolf_forward.png`、`zombie_pig.png`、`ender_dragon.png`、`cake_forward.png`；本次为与其他实体风格统一，除玩家外均使用 Wiki 渲染图，未采用这些文件。
+- 若后续改用上述游戏素材，请在本文件补充对应条目；游戏素材版权归 Mojang/Microsoft 所有，仅限本地展示。
+
+## 3) 使用限制
+
+- 所有图片仅用于 BediEditor 客户端本地 UI 的实体图标显示，不用于再分发、商业用途或暗示 Mojang/Minecraft Wiki 认可。
+- 若公开分发本模组资源，请遵守 CC BY-NC-SA 3.0（署名、非商业、相同方式共享）并保留本文件与 `COVERAGE.md`。
+
+生成时间：2027-01-01 23:39 (Asia/Shanghai)

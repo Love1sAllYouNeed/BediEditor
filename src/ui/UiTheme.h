@@ -22,12 +22,12 @@ struct UiSettings {
     bool  animations = true;                         // 界面动画总开关（关闭后以下各项全部关闭）
     // ---- 各项动画细分开关（受 animations 总开关约束）----
     bool  animTheme  = true;                         // 深/浅色、主题色、背景不透明度渐变
-    bool  animPage   = true;                         // 页面切换淡入 / 窗口淡入
+    bool  animPage   = true;                         // 页面切换淡入 / 窗口淡入与关闭淡出
     bool  animNav    = true;                         // 导航高亮胶囊滑动
     bool  animMap    = true;                         // 地图平滑缩放 / 平滑跟随
     bool  animMarch  = true;                         // 选框流动虚线
     bool  animBlink  = true;                         // 「已修改（未写入）」闪烁
-    bool  animScroll = true;                         // NBT 树平滑滚动
+    bool  animScroll = true;                         // 界面平滑滚动（主窗口设置/关于等页面、列表、NBT 树）
     int   accentIdx  = 0;                            // 主题色：0..7 预设；kCustomAccentIndex=自定义
     float accentRgb[3] = {0.26f, 0.62f, 0.96f};      // 自定义主题色（0..1）
     float bgOpacity  = 0.94f;                        // 窗口/面板/弹窗背景不透明度（0.30..1.00）
@@ -39,6 +39,7 @@ struct UiSettings {
     int   descMode   = 1;                            // 页面描述：0=保留控件旁文字描述，1=精简（移入悬停提示）
     float biomeListHeight = 180.0f;                  // 群系列表高度（可在群系页拖动分隔条调整；80..600）
     float hsaListHeight   = 200.0f;                  // HSA 读取结果列表高度（可在区块页拖动分隔条调整；80..600）
+    float cursorScale     = 1.0f;                    // 地图选区自绘光标缩放（0.50..2.00；设置页「地图光标」可调并实时预览）
     // ---- 经典页签布局（可拖动排序 / 拖出为新窗口；仅经典页签模式）----
     std::vector<int>                tabOrder;      // 主窗口页签顺序（page id；空 = 默认 0..8）
     std::vector<DetachedTabSetting> detachedTabs;  // 独立窗口（按页）
@@ -65,6 +66,9 @@ public:
     static constexpr float kMaxBiomeListHeight = 600.0f;
     static constexpr float kMinHsaListHeight   = 80.0f;
     static constexpr float kMaxHsaListHeight   = 600.0f;
+    static constexpr float kMinCursorScale     = 0.5f;
+    static constexpr float kMaxCursorScale     = 2.0f;
+    static constexpr float kDefaultCursorScale = 1.0f;
 
     static char const* accentPresetName(int index);
     static ImVec4      accentPresetColor(int index);

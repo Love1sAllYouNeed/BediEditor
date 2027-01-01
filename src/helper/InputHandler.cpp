@@ -77,6 +77,7 @@ void InputHandler::registerListeners() {
         }
 
         bool open    = EditorWindow::getInstance().isOpen();
+        bool closing = EditorWindow::getInstance().isClosing();
         int  keyCode = event.keyCode();
         bool isDown  = event.isDown();
 
@@ -102,6 +103,20 @@ void InputHandler::registerListeners() {
         int toggleKey = UiTheme::getInstance().settings().editorKey;
         if (toggleKey <= 0 || toggleKey >= 0xFF || toggleKey == kEscapeKey) {
             toggleKey = kDefaultToggleKey;
+        }
+
+        // 关闭淡出中（isOpen() 仍为 true）：Esc 忽略（等待淡出结束，不会重开淡出）；
+        // 再按打开/关闭快捷键 = 取消关闭、保持打开（不重置地图视图）。淡出期间仍屏蔽游戏按键。
+        if (open && closing) {
+            if (isDown) {
+                event.cancel();
+                if (keyCode == toggleKey) {
+                    EditorWindow::getInstance().setOpen(true); // 取消关闭淡出（setOpen 保留当前视图）
+                    std::lock_guard<std::mutex> lock(s_wheelMutex);
+                    s_wheelDelta = 0.0f;
+                }
+            }
+            return;
         }
 
         if (!open) {
@@ -248,6 +263,8 @@ void InputHandler::feedIo() {
         wheel         = s_wheelDelta;
         s_wheelDelta  = 0.0f;
     }
+    // 关闭淡出期间不接受滚轮：避免页面内容 / 列表 / NBT 树 / 地图缩放等在淡出中响应
+    if (EditorWindow::getInstance().isClosing()) wheel = 0.0f;
     if (wheel != 0.0f) {
         io.AddMouseWheelEvent(0.0f, wheel);
     }
@@ -287,8 +304,12 @@ void InputHandler::openEditor() {
 
 void InputHandler::closeEditor() {
     s_capturingKey.store(false, std::memory_order_relaxed);
-    EditorWindow::getInstance().setOpen(false);
-    restoreMouseState();
+    EditorWindow& editor   = EditorWindow::getInstance();
+    bool const    wasOpen  = editor.isOpen();
+    editor.setOpen(false);
+    // 关闭淡出中：鼠标状态延后到淡出结束由 EditorWindow::finalizeClose 恢复；
+    // 立即关闭（动画关闭）时 setOpen 已通过 finalizeClose 恢复；已关闭时保持原有恢复行为（幂等）。
+    if (!wasOpen) restoreMouseState();
 }
 
 } // namespace bedieditor
