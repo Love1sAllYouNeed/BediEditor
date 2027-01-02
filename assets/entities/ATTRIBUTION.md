@@ -24,9 +24,15 @@
 - 使用：实体列表 / 详情 / 刷怪蛋回退优先显示头像；未配头像的实体回退 `assets/entities/*.png` 全身图或刷怪蛋。
 - 玩家头像 `player.png` 来自 Wiki `PlayerSteveFace.png`（CC BY-NC-SA 3.0）。
 
-## 4) 使用限制
+## 4) 3D 方块 / 缺失物品渲染图（v1.9.2 新增）
+
+- 位置：`assets/renders/*.png`（69 张）；映射：`src/ui/RenderImages.inc`（83 条 ID）；来源清单见 `assets/renders/RENDERS.md`。
+- 来源：Minecraft Wiki 方块 / 物品渲染图（中文 `zh.minecraft.wiki` / 英文 `minecraft.wiki`）；许可 **CC BY-NC-SA 3.0**。
+- 处理：取页面首图（GIF 取首帧）、裁透明边、等比缩放至最长边 ≤160 px、转 PNG；未修改图像内容。
+
+## 5) 使用限制
 
 - 所有图片仅用于 BediEditor 客户端本地 UI 的实体图标显示，不用于再分发、商业用途或暗示 Mojang/Minecraft Wiki 认可。
-- 若公开分发本模组资源，请遵守 CC BY-NC-SA 3.0（署名、非商业、相同方式共享）并保留本文件、`COVERAGE.md` 与 `HEADS.md`。
+- 若公开分发本模组资源，请遵守 CC BY-NC-SA 3.0（署名、非商业、相同方式共享）并保留本文件、`COVERAGE.md`、`HEADS.md` 与 `renders/RENDERS.md`。
 
-生成时间：2027-01-01 23:39 (Asia/Shanghai)；v1.9.1 补充头像说明：2027-01-02
+生成时间：2027-01-01 23:39 (Asia/Shanghai)；v1.9.1 补充头像说明：2027-01-02；v1.9.2 补充渲染图说明：2027-01-02

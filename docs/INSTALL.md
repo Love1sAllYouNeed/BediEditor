@@ -196,17 +196,27 @@
   配套服务端模组（自定义网络包），在路线图中。
 - **未加载区块无法修改群系**：玩家未加载的区域（地图「加载范围」范围外）没有服务端区块，无法改内存；也没有存档数据时 raw 改写不会生效；
   请在地图「加载范围」内选择可加载区块（范围随玩家位置与渲染/模拟距离设置变化；不采用内存强制加载/覆写）。
-- **v1.5.2 / v1.5.3 已撤回（请用 v1.9.1）**：v1.5.2 群系写回缺版本键 44，导致「近处区块改了没效果」；v1.5.3 改为手动补 44，但新生成 / 尚未被游戏保存的区块会因此变成空区块（**方块消失**）。
+- **v1.5.2 / v1.5.3 已撤回（请用 v1.9.2）**：v1.5.2 群系写回缺版本键 44，导致「近处区块改了没效果」；v1.5.3 改为手动补 44，但新生成 / 尚未被游戏保存的区块会因此变成空区块（**方块消失**）。
   v1.5.4 起改为「先让游戏完整存盘（方块+44+43）再改写」，存盘失败则安全跳过；若用 v1.5.3 改过群系后出现方块消失，该区块方块数据无法从存档自动恢复（详见 PUBLISH 修复记录）；请先备份世界再操作。
 - 尚未在真实游戏内验证（构建通过 + 静态审查完成）。首次进游戏如有异常请回报：
   现象 + 是否单人/联机 + 崩溃日志（若有）。
 
-## 当前构建（v1.9.1 正式版）
+## 当前构建（v1.9.2 正式版）
 
-- 发布包：GitHub **Releases** 页的 `BediEditor-v1.9.1-mc1.26.60-ll26.60.x.zip`（解压到 `<instance>/mods/` 即可；含 `assets/entities/` 实体图与 v1.9.1 新增 `assets/entities/heads/` 头像，请保留整个 `BediEditor/` 文件夹）
+- 发布包：GitHub **Releases** 页的 `BediEditor-v1.9.2-mc1.26.60-ll26.60.x.zip`（解压到 `<instance>/mods/` 即可；含 `assets/entities/` 实体图、`assets/entities/heads/` 头像与 v1.9.2 新增 `assets/renders/` 渲染图，请保留整个 `BediEditor/` 文件夹）
 - release: `dist/mods/BediEditor/BediEditor.dll`（26.60 主线）
-  SHA-256 `436C419F2C41E3867797F54C161F37D10CFE6A2585A5BC119E7D21EEB455D082`
-- 1.26.51 兼容版见 Releases 页 `BediEditor-v1.9.1-mc1.26.51-ll26.51.9.zip`（DLL SHA-256 `C9BB4C7DD8F64CFC27E311863385130F308876F58BC8D2B09512D9A4501DB5ED`；源码在 `mc-1.26.51` 分支；差异与验证清单见该分支 `docs/PORTING-26.51.md`）
+  SHA-256 `6ACA98163A224B5E113FD5F9DC300FCF42E8C1F9B47ECF2294AF297A1ADA2B48`
+- 1.26.51 兼容版见 Releases 页 `BediEditor-v1.9.2-mc1.26.51-ll26.51.9.zip`（DLL SHA-256 `EA0F2E8446403B5419563B6C9FA947668D65CAA8338FAC5337429C8379F0BB98`；源码在 `mc-1.26.51` 分支；差异与验证清单见该分支 `docs/PORTING-26.51.md`）
+
+## v1.9.2 新增 / 修复与操作（2027-01-02）
+
+- **实体页性能**：ID 归一化 / 中文名 / 图标尺寸查询改为 O(1)，实体列表绘制 11.6 → 0.05 ms/帧，实体页 69 → 138 FPS（12 实体实测）。
+- **SNBT 文本自动换行**：按窗口宽度在安全位置断行；编辑期间不重排；失焦 / 写入时去掉字符串外换行。
+- **tag 编辑区可调**：物品栏弹窗内 tag 区上沿新增拖拽分隔条（120–600 px，默认 260，双击恢复 260）；高度保存 `ui.json invTagHeight`；弹窗默认尺寸随字号缩放（24 px 下 1080×984），字段与按钮不再裁切。
+- **空槽位 / 已用格数**：缺 `Name` / `air` 的占位条目视为空槽位：不显示 ?/∅、不计已用；添加物品时移除占位；空槽位留空。
+- **ench 快速添加**：Ctrl+双击 `ench` 首次创建并加入 1 条附魔，之后每次追加 1 条（Compound 含 `id`/`lvl` 两个 Short，默认 0 / 1；不覆盖）。
+- **3D 方块 / 缺失物品图标**：69 张 Wiki 渲染图 / 83 条 ID（`assets/renders/`；铁砧 / 砂轮 / 附魔台 / 铜傀儡像 / 旗帜 / 盾牌 / 木长矛 / 钻石鹦鹉螺盔甲 等）；其余方块等轴测改 52×60。
+- **验证**：26.60 `BediT87`（`testFOR` 副本）实机；SNBT 写入保存路径未逐项实机；26.51 仅构建验证。详见 CHANGELOG v1.9.2 / release notes。
 
 ## v1.9.1 新增 / 修复与操作（2027-01-02）
 
@@ -243,7 +253,7 @@
 ### 实体 / 方块外观与中文名
 - 实体页：每行 40px 外观图 + 中文名 + ID + 距离；玩家显示「[玩家]」与游戏渲染图；选中后详情 64px；右侧 NBT 标题同步显示图标与中文名。
 - 方块页：顶部显示等轴测方块预览（顶面 + 两侧面贴图合成）+ 中文名 + ID；有方块实体时下方再显示 64px 预览与方块实体 NBT 入口。
-- 数据：`src/ui/GameIdTables.inc`（ID + 中文名内置表）、`src/ui/EntityImages.inc` + `assets/entities/*.png`（实体外观图）、v1.9.1 新增 `src/ui/EntityHeadImages.inc` + `assets/entities/heads/*.png`（实体头像）；来源与许可见 `assets/entities/ATTRIBUTION.md`、`COVERAGE.md`；未配图实体回退为刷怪蛋 / 占位图标；v1.9.1 起优先头像。
+- 数据：`src/ui/GameIdTables.inc`（ID + 中文名内置表）、`src/ui/EntityImages.inc` + `assets/entities/*.png`（实体外观图）、`src/ui/EntityHeadImages.inc` + `assets/entities/heads/*.png`（实体头像）、v1.9.2 新增 `src/ui/RenderImages.inc` + `assets/renders/*.png`（3D 方块 / 缺失物品渲染图）；来源与许可见 `assets/entities/ATTRIBUTION.md`、`COVERAGE.md`；未配图实体回退为刷怪蛋 / 占位图标；v1.9.1 起优先头像。
 
 ### 界面增强
 - **平滑滚动**：主窗口 / 设置页 / 群系 / HSA 列表与扫描结果 / NBT 树共用缓动滚动；设置 → 界面动画 →「界面平滑滚动（列表 / 设置页 / NBT 树）」。左键拖动、文本输入、弹窗、Ctrl+滚轮时不抢滚动；独立窗口页面级内容保持原生滚动。

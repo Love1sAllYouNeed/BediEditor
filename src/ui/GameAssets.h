@@ -61,4 +61,5 @@ void clearCaches(); // 清空缓存（资源包切换后可用）
 void probe();       // 一次性诊断：资源读取 / 语言 / 注册表 / 图标路径 → 写日志
 bool hasProbed();
 
+
 } // namespace bedieditor::assets

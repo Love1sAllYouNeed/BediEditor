@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/NbtTreeView.h"
+#include "ui/SnbtEditor.h"
 
 #include <cstdint>
 #include <string>
@@ -22,7 +23,7 @@ private:
 
     // NBT 编辑状态（来自快照）
     NbtTreeView mTree;
-    char        mRawBuf[65536] = {};
+    SnbtEditor  mSnbt;
     uint64_t    mLoadedFor     = 0; // 已请求/载入的实体 runtimeId
     uint64_t    mLoadedGen     = 0; // 快照 generation
     int         mEditFrame     = 0;

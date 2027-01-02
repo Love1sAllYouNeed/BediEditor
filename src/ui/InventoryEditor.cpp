@@ -60,6 +60,13 @@ std::string trimCopy(std::string_view s) {
     return std::string(s.substr(a, b - a));
 }
 
+std::string lowerCopy(std::string s) {
+    for (char& c : s) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return s;
+}
+
 // 按 UTF-8 字符边界截断到 maxW 像素内，末尾加省略号。
 std::string elideToWidth(std::string const& s, float maxW) {
     if (maxW <= 0.0f) return {};
@@ -208,7 +215,8 @@ void writeIntFieldPreserve(
 // ---------------------------------------------------------------------------
 
 struct SlotView {
-    int         listIndex = -1; // -1 = 空槽位
+    int         listIndex = -1; // -1 = 空槽位（无物品，或仅有缺 Name/air 的占位条目）
+    int         placeholderIndex = -1; // 缺 Name / air 占位条目（视为空槽位；添加物品时移除）
     std::string name;
     int         count     = 1;
     int         damage    = 0;
@@ -260,7 +268,17 @@ SlotMap buildSlotMap(ListTag const& list, int slotCount) {
             }
         }
 
+        // 空槽位占位条目：Bedrock 玩家 Inventory 里常见「只有 Slot/Count、没有 Name」或 Name 为 air 的条目。
+        // 这类条目按空槽位处理：不显示图标/问号、不计入「已用格数」；添加物品时移除该占位条目。
+        std::string probeName;
+        bool const  probeHasName = readName(c, probeName);
+        std::string const trimmedName = trimCopy(probeName);
+        bool const  emptyEntry = !probeHasName || trimmedName.empty() || lowerCopy(trimmedName) == "minecraft:air";
         SlotView& v = m.slots[static_cast<size_t>(slot)];
+        if (emptyEntry) {
+            if (v.placeholderIndex < 0) v.placeholderIndex = static_cast<int>(i);
+            continue;
+        }
         if (v.listIndex >= 0) {
             // 重复槽位：只显示第一个
             ++v.dupCount;
@@ -269,7 +287,8 @@ SlotMap buildSlotMap(ListTag const& list, int slotCount) {
         }
         v.listIndex = static_cast<int>(i);
         v.dupCount  = 1;
-        v.hasName   = readName(c, v.name);
+        v.hasName   = true;
+        v.name      = trimmedName;
         long long cv = 0;
         v.count = readNumeric(c, "Count", cv) ? static_cast<int>(std::clamp<long long>(cv, 1, 255)) : 1;
         long long dv = 0;
@@ -323,6 +342,7 @@ struct EditorState {
     std::string status;
     bool        statusError = false;
     float       hintHover[4] = {0.0f, 0.0f, 0.0f, 0.0f}; // display / ench / Unbreakable / Damage 提示词的悬停加粗动画
+    float       tagHeight = 260.0f; // tag 编辑区高度（120..600，可在弹窗内拖拽分隔条调整；保存到 ui.json invTagHeight）
 
     // Esc 判定：上一帧是否存在嵌套弹窗（NbtTreeView 的右键菜单 / 小模态窗）
     bool nestedPopupPrev = false;
@@ -375,6 +395,7 @@ void resetSession() {
     g.addIdBuf[0]     = 0;
     g.nestedPopupPrev = false;
     for (float& h : g.hintHover) h = 0.0f;
+    g.tagHeight = std::clamp(UiTheme::getInstance().settings().invTagHeight, UiTheme::kMinInvTagHeight, UiTheme::kMaxInvTagHeight);
 }
 
 void resetAll() {
@@ -576,9 +597,14 @@ bool addItemToSelectedSlot(std::function<void(char const*)> const& pushUndo, std
         return false;
     }
     SlotMap const map = buildSlotMap(*g.list, g.slotCount);
-    if (g.selectedSlot < static_cast<int>(map.slots.size()) && map.slots[static_cast<size_t>(g.selectedSlot)].listIndex >= 0) {
-        setStatus(true, "该槽位已有物品（如需替换请先删除原物品）");
-        return false;
+    int         placeholder = -1;
+    if (g.selectedSlot < static_cast<int>(map.slots.size())) {
+        SlotView const& sv = map.slots[static_cast<size_t>(g.selectedSlot)];
+        if (sv.listIndex >= 0) {
+            setStatus(true, "该槽位已有物品（如需替换请先删除原物品）");
+            return false;
+        }
+        placeholder = sv.placeholderIndex;
     }
     std::string const id = assets::normalizeId(trimCopy(g.addIdBuf));
     {
@@ -590,6 +616,9 @@ bool addItemToSelectedSlot(std::function<void(char const*)> const& pushUndo, std
     }
 
     emitUndo(pushUndo, kUndoAdd);
+    if (placeholder >= 0 && placeholder < static_cast<int>(g.list->size())) {
+        g.list->erase(g.list->begin() + placeholder); // 先移除空槽位占位条目，避免同槽位残留无 Name 条目
+    }
     CompoundTag item;
     item.putByte("Slot", static_cast<uchar>(g.selectedSlot));
     item.putString("Name", id);
@@ -783,8 +812,10 @@ void draw(std::function<void(char const*)> pushUndo, std::function<void()> markD
     float const          maxH = std::max(440.0f, vp->WorkSize.y - 24.0f);
     float const          minW = std::min(700.0f, maxW);
     float const          minH = std::min(520.0f, maxH);
-    float const          wantW = std::min(900.0f, maxW);
-    float const          wantH = std::min(780.0f, maxH);
+    // 弹窗默认尺寸随字号缩放（大字号下字段/按钮/tag 区不被裁切）
+    float const          fsScale = std::clamp(ImGui::GetFontSize() / 20.0f, 1.0f, 1.25f);
+    float const          wantW   = std::min(900.0f * fsScale, maxW);
+    float const          wantH   = std::min(820.0f * fsScale, maxH);
 
     ImGui::SetNextWindowSizeConstraints(ImVec2(minW, minH), ImVec2(maxW, maxH));
     ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
@@ -870,7 +901,9 @@ void draw(std::function<void(char const*)> pushUndo, std::function<void()> markD
         float const gridH = (g.kind == Kind::Inventory)
                               ? (3.0f * cell + 2.0f * cellGap + hotbarGap + cell)
                               : (3.0f * cell + 2.0f * cellGap);
-        float const fieldsH = wide ? std::max(gridH, 334.0f) : 334.0f;
+        float const fsScaleForFields = std::max(1.0f, ImGui::GetFontSize() / 20.0f);
+        float const fieldsMinH = 334.0f * fsScaleForFields;
+        float const fieldsH = wide ? std::max(gridH, fieldsMinH) : fieldsMinH;
 
         // 顶部提示文字（重复 / 越界 / 非法条目）
         std::string warnText;
@@ -897,8 +930,9 @@ void draw(std::function<void(char const*)> pushUndo, std::function<void()> markD
         float const fieldsY   = wide ? row1Y : (row1Y + gridH + 8.0f);
         float const tagLabelH = frameH + ImGui::GetTextLineHeight() * 2.0f + 10.0f; // 三行提示：标签词行 + 元数据/损坏值说明 + Ctrl 快捷添加提示
         float const tagLabelY = wide ? (row1Y + std::max(gridH, fieldsH) + 10.0f) : (row1Y + gridH + 8.0f + fieldsH + 10.0f);
-        float const tagY      = tagLabelY + tagLabelH;
-        float const tagH      = std::clamp(bodyH - pad * 2.0f - (tagY - top) - 8.0f, 200.0f, 260.0f);
+        float const splitterH = 14.0f; // tag 编辑区高度拖拽分隔条
+        float const tagY      = tagLabelY + tagLabelH + splitterH;
+        float const tagH      = std::clamp(g.tagHeight, UiTheme::kMinInvTagHeight, UiTheme::kMaxInvTagHeight);
 
         // 占位：撑开正文滚动区域
         float const reserveH = (tagY - top) + tagH + pad;
@@ -963,15 +997,7 @@ void draw(std::function<void(char const*)> pushUndo, std::function<void()> markD
                     ImTextureID const tex = !shownId.empty() ? assets::itemIcon(shownId) : static_cast<ImTextureID>(0);
                     assets::iconWidget(tex, 54.0f);
                 } else {
-                    // 空槽位：空集符号 ∅
-                    ImVec2 const p = ImGui::GetCursorScreenPos();
-                    ImDrawList*  d2 = ImGui::GetWindowDrawList();
-                    d2->AddRectFilled(p, ImVec2(p.x + 54.0f, p.y + 54.0f), ImGui::GetColorU32(ImGuiCol_FrameBg, 0.55f), 4.0f);
-                    ImVec2 const c(p.x + 27.0f, p.y + 27.0f);
-                    ImVec4 const mc = th.mutedText();
-                    ImU32 const  ec = ImGui::ColorConvertFloat4ToU32(ImVec4(mc.x, mc.y, mc.z, mc.w * 0.9f));
-                    d2->AddCircle(c, 9.5f, ec, 24, 2.0f);
-                    d2->AddLine(ImVec2(c.x - 6.8f, c.y + 6.8f), ImVec2(c.x + 6.8f, c.y - 6.8f), ec, 2.0f);
+                    // 空槽位：什么都不画（不再显示 ∅ / 问号；只保留占位保持布局）
                     ImGui::Dummy(ImVec2(54.0f, 54.0f));
                 }
                 ImGui::SameLine(0.0f, 10.0f);
@@ -1131,7 +1157,7 @@ void draw(std::function<void(char const*)> pushUndo, std::function<void()> markD
                 {"display",
                  "display（显示属性）\n物品的显示数据：Name 显示名称、Lore 描述文本、附魔光效等。\nCtrl + 双击左键：在 tag 根快速添加 display（空 Compound；已存在则不覆盖）。"},
                 {"ench",
-                 "ench（附魔列表）\n物品附魔条目列表（List<Compound>，每条含 id 魔咒ID、lvl 等级）。\nCtrl + 双击左键：在 tag 根快速添加空 ench 列表（List<Compound>）。"},
+                 "ench（附魔列表）\n物品附魔条目列表（List<Compound>，每条含 id 魔咒ID、lvl 等级，均为 Short）。\nCtrl + 双击左键：若 ench 不存在则创建并加入 1 条附魔条目（默认 id=0 保护 / lvl=1）；若已存在则向 ench 内再追加 1 条（不覆盖原条目），可在下方树中修改 id/lvl。"},
                 {"Unbreakable",
                  "Unbreakable（不可破坏）\nByte 标签；为 1 时物品不会消耗耐久度。\nCtrl + 双击左键：在 tag 根快速添加 Unbreakable = 1。"},
                 {"Damage",
@@ -1139,7 +1165,8 @@ void draw(std::function<void(char const*)> pushUndo, std::function<void()> markD
             };
             char const* const kFullHint =
                 "物品的附加 NBT 数据（tag）：显示名称 / 描述、附魔、耐久、自定义模型等。\n"
-                "悬停带下划线的词可看说明；按住 Ctrl 双击左键可快速把 display / ench / Unbreakable / Damage 添加到 tag 根（已存在则不覆盖）。\n"
+                "悬停带下划线的词可看说明；按住 Ctrl 双击左键可快速把 display / Unbreakable / Damage 添加到 tag 根（已存在则不覆盖）；\n"
+                "Ctrl + 双击 ench 会创建 ench 或向其中追加 1 条附魔条目（Compound，含 id=0 保护 / lvl=1 两个 Short 标签）。\n"
                 "使用现有 NBT 树编辑：搜索、中文注解、行内编辑、右键菜单（添加子标签 / 复制粘贴 / 删除等）、数值框滚轮均可用；\n"
                 "Ctrl+Z 等全局快捷键在弹窗内可能不生效，请用工具栏撤销 / 重做或右键菜单。\n"
                 "修改后点「应用修改」或切换槽位 / 关闭时自动写回；tag 为空则删除 tag 字段。\n"
@@ -1150,7 +1177,7 @@ void draw(std::function<void(char const*)> pushUndo, std::function<void()> markD
             char const* const kSep     = " / ";
             char const* const kPrefix2 = "提示：Damage 是元数据，不是损坏值；损坏值在 tag 内的 ";
             char const* const kSuffix2 = "（Int，0 = 全新）。";
-            char const* const kLine3   = "Ctrl + 双击带下划线的词可快速添加对应 tag（已存在不覆盖）；悬停任意词可看说明。";
+            char const* const kLine3   = "Ctrl + 双击：ench 追加附魔条目（id/lvl），其余添加 tag（已存在不覆盖）；悬停可看说明。";
             float const pre1W  = ImGui::CalcTextSize(kPrefix1).x;
             float const suf1W  = ImGui::CalcTextSize(kSuffix1).x;
             float const sepW   = ImGui::CalcTextSize(kSep).x;
@@ -1256,6 +1283,47 @@ void draw(std::function<void(char const*)> pushUndo, std::function<void()> markD
             if (hoveredWord >= 0) hints::tooltip(words[hoveredWord].tip);
             else if (helpHovered) hints::tooltip(kFullHint);
         }
+        // ---- tag 编辑区高度拖拽分隔条（上/下拖动调整；双击恢复 260；写入 ui.json invTagHeight）----
+        {
+            ImGui::SetCursorPos(ImVec2(left, tagLabelY + tagLabelH));
+            ImGui::InvisibleButton("##invTagSplitter", ImVec2(contentW, splitterH));
+            bool const hovered = ImGui::IsItemHovered();
+            bool const active  = ImGui::IsItemActive();
+            if (hovered || active) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+            bool changed = false;
+            if (active) {
+                float const dy = ImGui::GetIO().MouseDelta.y;
+                if (dy != 0.0f) {
+                    float const nv = std::clamp(g.tagHeight + dy, UiTheme::kMinInvTagHeight, UiTheme::kMaxInvTagHeight);
+                    if (nv != g.tagHeight) {
+                        g.tagHeight = nv;
+                        th.settings().invTagHeight = nv;
+                        changed = true;
+                    }
+                }
+            }
+            if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                g.tagHeight = UiTheme::kDefaultInvTagHeight;
+                th.settings().invTagHeight = g.tagHeight;
+                changed = true;
+            }
+            if (changed) th.commit();
+            ImDrawList* dlS = ImGui::GetWindowDrawList();
+            ImVec2 const p0 = ImGui::GetItemRectMin();
+            ImVec2 const p1 = ImGui::GetItemRectMax();
+            float const cx = (p0.x + p1.x) * 0.5f;
+            float const cy = (p0.y + p1.y) * 0.5f;
+            ImVec4 const mc = th.mutedText();
+            ImU32 const  col = active ? th.accentU32(1.0f)
+                              : (hovered ? th.accentU32(0.90f) : ImGui::ColorConvertFloat4ToU32(ImVec4(mc.x, mc.y, mc.z, mc.w * 0.55f)));
+            float const halfW = (hovered || active) ? 30.0f : 22.0f;
+            dlS->AddRectFilled(ImVec2(cx - halfW, cy - 1.5f), ImVec2(cx + halfW, cy + 1.5f), col, 1.5f);
+            dlS->AddRectFilled(ImVec2(cx - halfW * 0.55f, cy - 5.5f), ImVec2(cx + halfW * 0.55f, cy - 3.5f), col, 1.0f);
+            dlS->AddRectFilled(ImVec2(cx - halfW * 0.55f, cy + 3.5f), ImVec2(cx + halfW * 0.55f, cy + 5.5f), col, 1.0f);
+            if (hovered && !active) {
+                hints::tooltip("上/下拖动调整 tag 编辑区高度（120–600 px）；双击恢复默认 260；高度保存到 ui.json 的 invTagHeight。");
+            }
+        }
         ImGui::SetCursorPos(ImVec2(left, tagY));
         ImGui::BeginChild("##invTagTree", ImVec2(contentW, tagH), ImGuiChildFlags_Borders, ImGuiWindowFlags_None);
         {
@@ -1348,17 +1416,7 @@ void draw(std::function<void(char const*)> pushUndo, std::function<void()> markD
                 dl->AddRectFilled(pMin, pMax, bg, 5.0f);
                 ImU32 const border = sel ? accentU : (hov ? th.accentU32(0.70f) : ImGui::GetColorU32(ImGuiCol_Border, 0.85f));
                 dl->AddRect(pMin, pMax, border, 5.0f, 0, sel ? 2.2f : 1.0f);
-                if (!has) {
-                    // 空槽位：空集符号 ∅（圆 + 斜杠），比纯空白更直观
-                    ImVec2 const ec((pMin.x + pMax.x) * 0.5f, (pMin.y + pMax.y) * 0.5f);
-                    float const  er = std::clamp(cell * 0.145f, 5.5f, 8.5f);
-                    ImVec4 const mc = th.mutedText();
-                    ImU32 const  ecol = sel ? accentU : ImGui::ColorConvertFloat4ToU32(ImVec4(mc.x, mc.y, mc.z, mc.w * 0.85f));
-                    dl->AddCircle(ec, er, ecol, 24, sel ? 2.0f : 1.6f);
-                    float const  dd = er * 0.70f;
-                    dl->AddLine(ImVec2(ec.x - dd, ec.y + dd), ImVec2(ec.x + dd, ec.y - dd), ecol, sel ? 2.0f : 1.6f);
-                    continue;
-                }
+                if (!has) continue; // 空槽位：只保留格子底色/边框，不画图标或占位符号
 
                 // 物品图标（游戏内贴图；0 → 占位）；图标区约 32–36px，随格子缩放
                 ImTextureID const tex    = v.name.empty() ? static_cast<ImTextureID>(0) : assets::itemIcon(v.name);

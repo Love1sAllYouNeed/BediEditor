@@ -99,7 +99,7 @@ void PlayerPanel::draw() {
         mLoadedGen = nbt.generation;
         if (nbt.valid) {
             bool ok = mTree.loadFromSnbt(nbt.nbt);
-            std::snprintf(mRawBuf, sizeof(mRawBuf), "%s", nbt.nbt.c_str());
+            mSnbt.setText(nbt.nbt);
             diag::log(
                 "PlayerPanel: load player nbt id=%llu len=%zu treeOk=%d",
                 (unsigned long long)lp.runtimeId,
@@ -108,7 +108,7 @@ void PlayerPanel::draw() {
             );
         } else {
             mTree.clear();
-            mRawBuf[0] = 0;
+            mSnbt.clear();
             diag::log("PlayerPanel: player nbt invalid id=%llu", (unsigned long long)lp.runtimeId);
         }
     }
@@ -150,16 +150,17 @@ void PlayerPanel::draw() {
         }
         if (ImGui::BeginTabItem("SNBT 文本")) {
             if (hints::inlineDesc()) {
-                ui::TextColored(UiTheme::getInstance().warnText(), "提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改。");
+                ui::TextColored(UiTheme::getInstance().warnText(), "提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改；文本自动按窗口宽度换行（写入时去掉字符串外换行）。");
             } else {
-                hints::hintIcon("提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改。", "##playerRawHint");
+                hints::hintIcon("提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改；文本自动按窗口宽度换行（写入时去掉字符串外换行）。", "##playerRawHint");
             }
-            ImGui::InputTextMultiline("##playerNbtRaw", mRawBuf, sizeof(mRawBuf), ImVec2(-1, 220.0f));
+            float const rawH = std::max(200.0f, ImGui::GetFontSize() * 12.0f);
+            mSnbt.draw("##playerNbtRaw", rawH);
             if (ui::Button("写入 NBT##praw")) {
                 edit::Request r;
                 r.kind     = edit::Request::Kind::LoadEntityNbt;
                 r.entityId = lp.runtimeId;
-                r.text     = mRawBuf;
+                r.text     = mSnbt.raw();
                 edit::submit(std::move(r));
                 mReloadAt = mEditFrame + 30;
             }
