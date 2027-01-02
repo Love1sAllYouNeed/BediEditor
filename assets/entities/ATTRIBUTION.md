@@ -1,6 +1,6 @@
 # 图标来源与许可（Attribution）
 
-`src/ui/EntityImages.inc` 引用的 `assets/entities/*.png` 仅用于 BediEditor 本地界面中的实体图标显示（非商业、离线静态资源）。
+`src/ui/EntityImages.inc` 引用的 `assets/entities/*.png`（全身外观图）与 `src/ui/EntityHeadImages.inc` 引用的 `assets/entities/heads/*.png`（头像）仅用于 BediEditor 本地界面中的实体图标显示（非商业、离线静态资源）。
 
 ## 1) Minecraft Wiki 渲染图
 
@@ -16,9 +16,17 @@
 - 游戏 `minecraftpe/images` 中另有 `alex_forward.png`、`creeper_forward.png`、`pig_forward.png`、`chicken_forward.png`、`wolf_forward.png`、`zombie_pig.png`、`ender_dragon.png`、`cake_forward.png`；本次为与其他实体风格统一，除玩家外均使用 Wiki 渲染图，未采用这些文件。
 - 若后续改用上述游戏素材，请在本文件补充对应条目；游戏素材版权归 Mojang/Microsoft 所有，仅限本地展示。
 
-## 3) 使用限制
+## 3) 实体头像（Face，v1.9.1 新增）
+
+- 位置：`assets/entities/heads/*.png`（88 张）；映射：`src/ui/EntityHeadImages.inc`（90 条）；文件/来源清单见 `HEADS.md`。
+- 来源：Minecraft Wiki 实体 Face 图（中文 `zh.minecraft.wiki` / 英文 `minecraft.wiki`）；许可 **CC BY-NC-SA 3.0** — https://creativecommons.org/licenses/by-nc-sa/3.0/
+- 处理：下载缩略图（宽 ≤160 px）、转 PNG（保留透明通道）；未修改图像内容。
+- 使用：实体列表 / 详情 / 刷怪蛋回退优先显示头像；未配头像的实体回退 `assets/entities/*.png` 全身图或刷怪蛋。
+- 玩家头像 `player.png` 来自 Wiki `PlayerSteveFace.png`（CC BY-NC-SA 3.0）。
+
+## 4) 使用限制
 
 - 所有图片仅用于 BediEditor 客户端本地 UI 的实体图标显示，不用于再分发、商业用途或暗示 Mojang/Minecraft Wiki 认可。
-- 若公开分发本模组资源，请遵守 CC BY-NC-SA 3.0（署名、非商业、相同方式共享）并保留本文件与 `COVERAGE.md`。
+- 若公开分发本模组资源，请遵守 CC BY-NC-SA 3.0（署名、非商业、相同方式共享）并保留本文件、`COVERAGE.md` 与 `HEADS.md`。
 
-生成时间：2027-01-01 23:39 (Asia/Shanghai)
+生成时间：2027-01-01 23:39 (Asia/Shanghai)；v1.9.1 补充头像说明：2027-01-02

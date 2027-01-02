@@ -1,5 +1,19 @@
 # 更新记录
 
+## v1.9.1 — 2027-01-02（物品栏方块图标 / ∅ 空槽位 / Damage 元数据语义 / tag 提示词悬停+Ctrl 双击快速添加 / 实体头像 / 羊肉与铁砧图标 / 默认鼠标光标大小）
+
+- **物品栏方块图标**：等轴测方块合成改为 60×60 填满 64×64 画布（顶面 / 侧面各 30 高、宽高 1:1；侧面明暗 0.74 / 0.88），修复方块物品在小格子里偏小 / 像被压扁的问题；物品图标仍保持原始宽高比。
+- **空槽位 ∅**：网格空槽位绘制自绘空集符号（圆 + 斜杠；选中用主题色）；空槽位头部大图标同样为 ∅（主题底色）；文字显示「空槽位」（界面字体无 `∅` 字形）。
+- **Damage 语义**：物品栏顶层 `Damage` 改名「元数据」并加悬停说明（0–65535 数据值，如羊毛颜色 / 药水类型，**不是损坏值**）；损坏值在 `tag` 内的 `Damage`（Int，0 = 全新）；NBT 中文注解同步为「元数据 / 损坏值」；状态 / 提示 / 关于页 / 文档同步。
+- **tag 提示词交互**：`display` / `ench` / `Unbreakable` / `Damage` 各自独立悬停 tooltip；悬停动画加粗 + 主题色高亮 + 下划线（受界面动画总开关控制）；**Ctrl + 双击左键**快速添加对应标签到 tag 根（`display`→空 Compound、`ench`→`List<Compound>`、`Unbreakable`→Byte 1、`Damage`→Int 0；已存在不覆盖、记一步撤销、状态提示）；`NbtTreeView::quickAddTag()`；提示行扩为 3 行。
+- **实体头像**：实体列表 / 详情 / 刷怪蛋回退优先使用 Wiki 实体头像（Face）：90 条映射 / 88 张 PNG（`src/ui/EntityHeadImages.inc` + `assets/entities/heads/`，含玩家 Steve 头像）；未配头像回退原全身图 / 刷怪蛋；来源与文件清单见 `assets/entities/HEADS.md`（CC BY-NC-SA 3.0）。
+- **物品图标修复**：羊肉真实 ID 修正为 `minecraft:mutton` / `minecraft:cooked_mutton`（旧 `muttonRaw` / `muttonCooked` 仍可识别并显示中文名）；新增 `mutton` / `cooked_mutton` / `salmon` 等别名（122→127 项）；方块贴图路径回退（`blocks/` ↔ `blocks/redstone/`、`_damaged_0` 基础名）+ 声明路径 / 平面贴图兜底，修复铁砧 `anvil`。
+- **默认鼠标光标大小**：设置 →「默认鼠标光标」滑块 50%–200%（5% 步进，默认 100%）+ 3 格预览（箭头 / 文本输入 / 调整窗口大小）；`ImGuiStyle::MouseCursorScale` 软件光标缩放；写入 `ui.json` 的 `defaultCursorScale`；窗口边缘缩放光标检测（主窗口 / 独立窗口；弹窗打开时跳过）；地图选区光标仍由「地图光标」单独控制（`cursorScale`）。
+- **版本 / 文档**：1.9.1（xmake / manifest / lip / 关于页）；关于页补充 v1.9.1 功能与 Damage 说明；README / INSTALL / PROVENANCE / PORTING / 素材来源文档更新。
+- **实机验证（26.60 `BediT86` 副本）**：探针 `entityHeads=90`，`anvil/mutton/cooked_mutton/salmon/oak_planks/enchanting_table/crafting_table/furnace` 全命中；`mutton` 补全「生羊肉 / 熟羊肉」+ 图标并添加成功、`anvil` 补全「铁砧」+ 等轴测图标并添加成功；空槽位 ∅、元数据提示、`tag/Damage` 说明；`display`/`ench`/`Unbreakable`/`Damage` 悬停提示与 Ctrl+双击添加（已存在不覆盖；成功添加 Unbreakable / ench / Damage）；实体页头像（玩家 / 岩浆怪 / 炽足兽 / 恶魂等）；默认光标 100%→135%（`defaultCursorScale=1.35`）、3 格预览、箭头 / I 型 / 窗口边缘 ↔ 光标。
+- **未逐项实机 / 限制**：26.51 仅构建验证；EnderChest 空槽位、其余头像逐张、更多方块物品等距预览、光标 200% 等档位、弹窗打开时边缘光标未单独复测；`banner` / `wooden_spear` 等已装资源包确实无贴图，仍「?」占位；物品栏修改仅内存验证（未写入世界；测试副本 `BediT86` 已删，26.60 世界数 25；`witch` / `testFOR` 未改；26.60 `ui.json` 已恢复测试前状态，26.51 未动）。
+- **构建与发布**：主线 DLL `436C419F2C41E3867797F54C161F37D10CFE6A2585A5BC119E7D21EEB455D082`（3,710,464 B）；26.51 DLL `C9BB4C7DD8F64CFC27E311863385130F308876F58BC8D2B09512D9A4501DB5ED`（3,709,952 B）；zip：`BediEditor-v1.9.1-mc1.26.60-ll26.60.x.zip`（4,768,735，SHA-256 `2be544422c6c03532e83cda084bcfc8b9a9e396b8e31fd0fbcd966c6d9b0b04f`）、`BediEditor-v1.9.1-mc1.26.51-ll26.51.9.zip`（4,770,349，SHA-256 `66c662acf58203a2692afb828d62477fc5d4f6b3408b6247ec0d77ed76071646`）；详见 `PUBLISH.md` 与 `release-notes-v1.9.1.md`。
+
 ## v1.9.0 — 2027-01-02（根标签导出/导入；物品栏/末影箱快捷编辑；ID 自动补全；实体/方块外观与中文名；平滑滚动/光标大小/自动换行/关闭淡出）
 
 - **实体 / 玩家根标签**：NBT 树顶部新增「根标签」行（显示根 Compound 与子标签数）；根标签可「导出为片段」（`snippets/root_*.json`，带 `root: true`）与「导入根标签」：导入无名称 Compound 时先弹窗要求输入标签名（拒绝空名 / `/`），作为所选 Compound 的子标签插入，并记一步撤销。

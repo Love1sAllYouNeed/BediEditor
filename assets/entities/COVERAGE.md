@@ -1,11 +1,12 @@
 # 实体图标覆盖报告
 
 数据源：`zh_CN.lang`（Minecraft Bedrock 1.26.60.05 资源包）中的实体 ID 表（`GameIdTables.inc`，共 143 项）；
-图标来自 Minecraft Wiki（CC BY-NC-SA 3.0）与 Minecraft Bedrock 游戏自带渲染（仅 `player`）。
+全身外观图来自 Minecraft Wiki（CC BY-NC-SA 3.0）与 Minecraft Bedrock 游戏自带渲染（仅 `player`）；v1.9.1 起实体列表 / 详情 / 刷怪蛋回退优先使用头像（`assets/entities/heads/`，90 条映射 / 88 张 PNG，来源见 `HEADS.md`）。
 
 - **实体表条目**：143
 - **成功配图实体**：141（`EntityImages.inc` 中 141 条映射，去重后 135 个 PNG 文件）
 - **未配图实体**：2
+- **头像配图**：90 / 143（`EntityHeadImages.inc` 90 条映射，去重 88 张 PNG；其余回退全身图 / 刷怪蛋）
 - **图片规格**：PNG（RGBA，保留透明通道）；去除全透明边缘后，宽度缩放至 ≤200 px（高体型生物高度可超过 200 px）；GIF 取首帧、WebP 直接转 PNG。
 
 ## 未配图实体（failed / unmatched）

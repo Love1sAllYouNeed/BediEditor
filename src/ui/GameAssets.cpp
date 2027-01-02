@@ -36,6 +36,7 @@ namespace bedieditor::assets {
 namespace {
 
 #include "ItemIconAliases.inc"
+#include "EntityHeadImages.inc"
 
 char const* findItemIconAlias(std::string const& shortName) {
     for (size_t i = 0; i < kItemIconAliasCount; ++i) {
@@ -284,15 +285,48 @@ bool loadBlockFace(Block const& block, FacingID face, RgbaImage& out) {
     if (!graphics) return false;
     try {
         auto const& uv = graphics->getTexture(static_cast<uint64_t>(face), block.getBlockType().getVariant(block));
-        std::string const& path = uv.sourceFileLocation->mPath->value;
-        if (path.empty()) return false;
+        std::string const declared = uv.sourceFileLocation->mPath->value;
+        if (declared.empty()) return false;
+        // 资源包可能把贴图放在与 BlockGraphics 声明路径不同的目录（如 anvil：声明 textures/blocks/redstone/anvil_*，
+        // 某个子包则是 textures/blocks/anvil_*；反之亦然）。依次尝试声明路径与常见目录/文件名变体。
+        std::vector<std::string> paths;
+        auto add = [&paths](std::string p) {
+            if (!p.empty() && std::find(paths.begin(), paths.end(), p) == paths.end()) paths.push_back(std::move(p));
+        };
+        add(declared);
+        auto const slash = declared.find_last_of('/');
+        std::string const base = (slash == std::string::npos) ? declared : declared.substr(slash + 1);
+        add("textures/blocks/" + base);
+        add("textures/blocks/redstone/" + base);
+        constexpr char const* kBlocks = "textures/blocks/";
+        constexpr char const* kRed    = "textures/blocks/redstone/";
+        if (declared.rfind(kRed, 0) == 0) add(std::string(kBlocks) + declared.substr(std::strlen(kRed)));
+        else if (declared.rfind(kBlocks, 0) == 0) add(std::string(kRed) + declared.substr(std::strlen(kBlocks)));
+        // 旧版 _damaged_N 后缀回退到基础名 / 基础名补上 _damaged_0
+        auto stripDamaged = [](std::string const& n) {
+            static std::string const kDamaged = "_damaged_";
+            auto const pos = n.rfind(kDamaged);
+            return pos == std::string::npos ? n : n.substr(0, pos);
+        };
+        std::string const baseNoDmg = stripDamaged(base);
+        if (baseNoDmg != base) {
+            add("textures/blocks/" + baseNoDmg);
+            add("textures/blocks/redstone/" + baseNoDmg);
+        } else {
+            add("textures/blocks/" + base + "_damaged_0");
+            add("textures/blocks/redstone/" + base + "_damaged_0");
+        }
         std::string bytes;
-        if (!loadPackImage(path, bytes)) return false;
-        int w = 0, h = 0;
-        if (!decodeImage(bytes, out.px, w, h)) return false;
-        out.w = w;
-        out.h = h;
-        return true;
+        for (auto const& path : paths) {
+            bytes.clear();
+            if (!loadPackImage(path, bytes)) continue;
+            int w = 0, h = 0;
+            if (!decodeImage(bytes, out.px, w, h)) continue;
+            out.w = w;
+            out.h = h;
+            return true;
+        }
+        return false;
     } catch (...) {
         return false;
     }
@@ -349,14 +383,16 @@ bool buildBlockIcon(Block const& block, std::vector<unsigned char>& out, int& ow
     if (!top.valid() || !left.valid() || !right.valid()) return false;
 
     // 64×64 等距方块：顶面菱形 + 左/右侧面
+    // 60×60 等距立方体：顶面菱形高 30、左右侧面高 30，宽高 1:1，尽量填满 64×64 画布
+    // （旧版 54×54 且留边较大，在物品栏小格子里会显得偏小/偏扁）。
     constexpr int   kS = 64;
-    constexpr float T_x = 32.0f, T_y = 3.0f;
-    constexpr float R_x = 59.0f, R_y = 17.0f;
-    constexpr float B_x = 32.0f, B_y = 31.0f;
-    constexpr float L_x = 5.0f,  L_y = 17.0f;
-    constexpr float C_x = 32.0f, C_y = 57.0f;
-    constexpr float D_x = 5.0f,  D_y = 43.0f;
-    constexpr float E_x = 59.0f, E_y = 43.0f;
+    constexpr float T_x = 32.0f, T_y = 2.0f;
+    constexpr float R_x = 62.0f, R_y = 17.0f;
+    constexpr float B_x = 32.0f, B_y = 32.0f;
+    constexpr float L_x = 2.0f,  L_y = 17.0f;
+    constexpr float C_x = 32.0f, C_y = 62.0f;
+    constexpr float D_x = 2.0f,  D_y = 47.0f;
+    constexpr float E_x = 62.0f, E_y = 47.0f;
     FaceGeo const topF{{T_x, T_y}, {R_x - T_x, R_y - T_y}, {L_x - T_x, L_y - T_y}};
     FaceGeo const leftF{{L_x, L_y}, {B_x - L_x, B_y - L_y}, {D_x - L_x, D_y - L_y}};
     FaceGeo const rightF{{B_x, B_y}, {R_x - B_x, R_y - B_y}, {C_x - B_x, C_y - B_y}};
@@ -369,10 +405,10 @@ bool buildBlockIcon(Block const& block, std::vector<unsigned char>& out, int& ow
             if (pointInFace(topF, px, py, u, v)) {
                 img = &top; shade = 1.0f;
             } else if (pointInFace(leftF, px, py, u, v)) {
-                img = &left; shade = 0.72f;
+                img = &left; shade = 0.74f;
                 // 让贴图的上方朝上：u 沿 L→B 为横向，v 沿 L→D 为纵向
             } else if (pointInFace(rightF, px, py, u, v)) {
-                img = &right; shade = 0.86f;
+                img = &right; shade = 0.88f;
             } else {
                 continue;
             }
@@ -416,6 +452,26 @@ std::string entityImageStem(std::string const& normId, bool isPlayer) {
     return "";
 }
 
+std::string entityHeadImageStem(std::string const& normId, bool isPlayer) {
+    if (isPlayer || normId == "minecraft:player") return "player";
+    for (size_t i = 0; i < kEntityHeadImageCount; ++i) {
+        if (kEntityHeadImageTable[i].id && normId == kEntityHeadImageTable[i].id) {
+            return kEntityHeadImageTable[i].stem ? kEntityHeadImageTable[i].stem : "";
+        }
+    }
+    return "";
+}
+
+bool loadHeadImage(std::string const& headStem, TexEntry& e) {
+    if (headStem.empty()) return false;
+    std::string bytes;
+    if (!readDiskFile(modDir() / "assets" / "entities" / "heads" / (headStem + ".png"), bytes)) return false;
+    std::vector<unsigned char> rgba;
+    int w = 0, h = 0;
+    if (!decodeImage(bytes, rgba, w, h)) return false;
+    return uploadTexture(w, h, rgba, e);
+}
+
 // ---- 中文名 ----
 std::string runtimeLocaleName(std::string const& key) {
     try {
@@ -428,9 +484,16 @@ std::string runtimeLocaleName(std::string const& key) {
 }
 
 std::string findZh(std::vector<IdEntry> const& table, std::string const& normId) {
-    auto it = std::lower_bound(table.begin(), table.end(), normId, [](IdEntry const& e, std::string const& v) { return e.id < v; });
-    if (it != table.end() && it->id == normId) return it->zh;
-    std::string const lower = lowerCopy(normId);
+    // 旧版/别名 ID（1.16.100 前羊肉 ID 等）→ 现行真实 ID
+    static std::unordered_map<std::string, std::string> const kZhAliases{
+        {"minecraft:muttonraw", "minecraft:mutton"},
+        {"minecraft:muttoncooked", "minecraft:cooked_mutton"},
+    };
+    auto const aliasIt = kZhAliases.find(normId);
+    std::string const lookup = (aliasIt != kZhAliases.end()) ? aliasIt->second : normId;
+    auto it = std::lower_bound(table.begin(), table.end(), lookup, [](IdEntry const& e, std::string const& v) { return e.id < v; });
+    if (it != table.end() && it->id == lookup) return it->zh;
+    std::string const lower = lowerCopy(lookup);
     for (auto const& e : table) {
         if (lowerCopy(e.id) == lower) return e.zh;
     }
@@ -521,15 +584,55 @@ ID3D11ShaderResourceView* itemIconSrv(std::string const& itemId) {
         }
     } catch (...) {
     }
-    // 2b) 最后尝试扁平方块顶面贴图（未注册为方块但仍有贴图的物品）
+    // 2a-bis) 方块物品等距合成失败时：用 BlockGraphics 声明路径（含目录变体）取一张平面贴图兜底
+    // （如 anvil 的贴图位于 blocks/ 或 blocks/redstone/ 下，BlockGraphics 路径与实际包路径可能不一致）
+    try {
+        auto ref = Block::tryGetFromRegistry(HashedString(norm));
+        if (ref) {
+            if (auto const* g = BlockGraphics::getForBlock(ref.value())) {
+                for (uint64_t face : {static_cast<uint64_t>(FacingID::Up), static_cast<uint64_t>(FacingID::North), static_cast<uint64_t>(FacingID::East)}) {
+                    try {
+                        auto const& uv = g->getTexture(face, ref.value().getBlockType().getVariant(ref.value()));
+                        std::string const declared = uv.sourceFileLocation->mPath->value;
+                        if (declared.empty()) continue;
+                        auto const slash = declared.find_last_of('/');
+                        std::string const base = (slash == std::string::npos) ? declared : declared.substr(slash + 1);
+                        std::string const cands[] = {
+                            declared,
+                            "textures/blocks/" + base,
+                            "textures/blocks/redstone/" + base,
+                        };
+                        for (auto const& cpath : cands) {
+                            if (loadTextureFromPack(cpath, e)) return e.srv;
+                        }
+                    } catch (...) {
+                    }
+                }
+            }
+        }
+    } catch (...) {
+    }
+    // 2b) 最后尝试扁平方块贴图（未注册为方块但仍有贴图的物品；anvil 等方块物品的常见命名）
     if (shortName != "air") {
-        if (loadTextureFromPack("textures/blocks/" + shortName, e)) return e.srv;
+        static std::unordered_map<std::string, std::string> const kBlockFlatAlias{
+            {"anvil", "anvil_base"},
+            {"chipped_anvil", "anvil_base"},
+            {"damaged_anvil", "anvil_base"},
+        };
+        std::string const flatBase = shortName;
+        auto fa = kBlockFlatAlias.find(flatBase);
+        std::string const flatName = fa != kBlockFlatAlias.end() ? fa->second : flatBase;
+        for (std::string const& bn : {flatName, flatName + "_top", flatName + "_top_damaged_0", flatName + "_base", flatName + "_side"}) {
+            if (loadTextureFromPack("textures/blocks/" + bn, e)) return e.srv;
+            if (loadTextureFromPack("textures/blocks/redstone/" + bn, e)) return e.srv;
+        }
         if (snake != shortName && loadTextureFromPack("textures/blocks/" + snake, e)) return e.srv;
     }
     // 3) 刷怪蛋物品：回退实体外观图（避免递归：直接读实体图）
     if (shortName.size() > 10 && shortName.ends_with("_spawn_egg")) {
         std::string const entity    = shortName.substr(0, shortName.size() - 10);
         std::string const entityNorm = "minecraft:" + entity;
+        if (loadHeadImage(entityHeadImageStem(entityNorm, false), e)) return e.srv;
         std::string const stem      = entityImageStem(entityNorm, false);
         if (!stem.empty()) {
             std::string bytes;
@@ -553,6 +656,8 @@ ID3D11ShaderResourceView* entityIconSrv(std::string const& typeName, bool isPlay
     if (sBudget <= 0) return nullptr;
     --sBudget;
     e.tried = true;
+    // 优先使用实体头像（Wiki Face 图；列表 / 详情 / 刷怪蛋更直观），未配头像时回退全身外观图
+    if (loadHeadImage(entityHeadImageStem(norm, isPlayer), e)) return e.srv;
     std::string const stem = entityImageStem(norm, isPlayer);
     if (!stem.empty()) {
         std::string bytes;
@@ -738,12 +843,13 @@ void probe() {
     if (!client || !world().inWorld) return;
     sProbed = true;
     diag::log(
-        "Assets probe: modDir=%s itemTable=%zu blockTable=%zu entityTable=%zu entityImages=%zu",
+        "Assets probe: modDir=%s itemTable=%zu blockTable=%zu entityTable=%zu entityImages=%zu entityHeads=%zu",
         modDir().string().c_str(),
         itemIds().size(),
         blockIds().size(),
         entityIds().size(),
-        static_cast<size_t>(kEntityImageCount)
+        static_cast<size_t>(kEntityImageCount),
+        static_cast<size_t>(kEntityHeadImageCount)
     );
     try {
         std::string bytes;
@@ -770,7 +876,7 @@ void probe() {
             diag::log("Assets probe: locale exception: %s", ex.what());
         }
         // 方块注册表 + 贴图路径
-        for (char const* id : {"minecraft:chest", "minecraft:nether_brick", "minecraft:stone"}) {
+        for (char const* id : {"minecraft:chest", "minecraft:nether_brick", "minecraft:stone", "minecraft:anvil", "minecraft:oak_planks"}) {
             auto ref = Block::tryGetFromRegistry(HashedString(id));
             if (ref) {
                 auto const* g = BlockGraphics::getForBlock(ref.value());
@@ -791,7 +897,7 @@ void probe() {
         }
         // 触发几项图标加载（结果由后续日志体现）
         frameReset();
-        sBudget = 80;
+        sBudget = 160;
         ImTextureID apple = itemIcon("minecraft:apple");
         ImTextureID stone = itemIcon("minecraft:stone");
         ImTextureID chest = blockIcon("minecraft:chest");
@@ -816,6 +922,18 @@ void probe() {
                 line += std::string(id + 10) + "=" + (t ? "1" : "0") + " ";
             }
             diag::log("Assets probe: icons-aliases %s", line.c_str());
+        }
+        {
+            char const* extra[] = {
+                "minecraft:anvil", "minecraft:mutton", "minecraft:cooked_mutton", "minecraft:salmon",
+                "minecraft:oak_planks", "minecraft:enchanting_table", "minecraft:crafting_table", "minecraft:furnace",
+            };
+            std::string line;
+            for (char const* id : extra) {
+                ImTextureID t = itemIcon(id);
+                line += std::string(id + 10) + "=" + (t ? "1" : "0") + " ";
+            }
+            diag::log("Assets probe: icons-extra %s", line.c_str());
         }
     } catch (std::exception const& ex) {
         diag::log("Assets probe: exception: %s", ex.what());

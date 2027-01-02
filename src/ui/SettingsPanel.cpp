@@ -9,6 +9,7 @@
 #include "ui/UiTheme.h"
 
 #include <imgui.h>
+#include <imgui_internal.h> // RenderMouseCursor（默认光标预览复用同一套软件光标）
 
 #include <algorithm>
 #include <cmath>
@@ -328,6 +329,80 @@ void SettingsPanel::draw() {
                 float const  by     = (i == 3) ? 14.0f : 4.0f;
                 ImVec2 const origin(center.x - bx * sc, center.y - by * sc);
                 MapView::drawCursorPreview(dl, origin, i, sc);
+                ImVec2 const ls = ImGui::CalcTextSize(labels[i]);
+                dl->AddText(
+                    ImVec2(p0.x + (cellW - ls.x) * 0.5f, p0.y + cursorH + 1.0f),
+                    ImGui::GetColorU32(ImGuiCol_Text),
+                    labels[i]
+                );
+            }
+        }
+        ImGui::EndChild();
+    }
+
+    // ---- 默认鼠标光标 ----
+    char const* const defCursorDesc =
+        "调整编辑器内默认鼠标光标（箭头 / 文本输入 I 型光标 / 调整窗口大小时的缩放箭头）的大小（50%–200%，默认 100%，步进 5%）；"
+        "使用 ImGui 软件光标绘制，拖动滑块时下方实时预览，改动即时生效并保存到 ui.json 的 defaultCursorScale。"
+        "地图选区光标仍由上方「选区光标大小」单独控制，两者互不影响。";
+    hints::section("默认鼠标光标", defCursorDesc);
+    {
+        int step = std::clamp(
+            static_cast<int>(std::lround(std::clamp(s.defaultCursorScale, UiTheme::kMinDefaultCursorScale, UiTheme::kMaxDefaultCursorScale) / 0.05f)),
+            10,
+            40
+        );
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("默认光标大小");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(240.0f);
+        ui::wrapIfNeeded(ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcItemWidth());
+        if (ImGui::SliderInt("##defaultCursorScale", &step, 10, 40, "", ImGuiSliderFlags_NoInput)) {
+            s.defaultCursorScale = std::clamp(static_cast<float>(step) * 0.05f, UiTheme::kMinDefaultCursorScale, UiTheme::kMaxDefaultCursorScale);
+            changed              = true;
+        }
+        hints::tipLast(defCursorDesc);
+        ImGui::SameLine();
+        int const pctShown = static_cast<int>(std::lround(std::clamp(s.defaultCursorScale, UiTheme::kMinDefaultCursorScale, UiTheme::kMaxDefaultCursorScale) * 100.0f));
+        ui::Text("%d%%", pctShown);
+        if (hints::inlineDesc()) {
+            ui::TextDisabled("50%%–200%%（默认 100%%，步进 5%%）；影响箭头 / 文本 I 型 / 窗口缩放光标；不影响地图选区自绘光标（用上方滑块）");
+        }
+
+        // 实时预览：用 ImGui 自带的软件光标绘制代码（与运行时同一套图形），三种光标按当前缩放绘制
+        float const       sc     = std::clamp(s.defaultCursorScale, UiTheme::kMinDefaultCursorScale, UiTheme::kMaxDefaultCursorScale);
+        ImGuiStyle const& style  = ImGui::GetStyle();
+        float const       gap    = 6.0f;
+        float const       availW = ImGui::GetContentRegionAvail().x;
+        float const       estInner = std::max(60.0f, availW - style.WindowPadding.x * 2.0f - style.ChildBorderSize * 2.0f - style.ScrollbarSize);
+        float const       cellW  = std::max(88.0f, 44.0f * sc + 36.0f);
+        float const       cursorH = std::max(58.0f, 42.0f * sc + 18.0f);
+        float const       labelH  = ImGui::GetTextLineHeight();
+        float const       cellH   = cursorH + labelH + 4.0f;
+        int const         cols    = std::clamp(static_cast<int>((estInner + gap) / (cellW + gap)), 1, 3);
+        int const         rows    = (3 + cols - 1) / cols;
+        float const       previewH = static_cast<float>(rows) * cellH + static_cast<float>(rows - 1) * style.ItemSpacing.y
+                                   + style.WindowPadding.y * 2.0f + style.ChildBorderSize * 2.0f + 6.0f;
+        ImGui::BeginChild("##defaultCursorPreview", ImVec2(0.0f, previewH), ImGuiChildFlags_Borders);
+        {
+            ImDrawList*      dl         = ImGui::GetWindowDrawList();
+            char const* const labels[3] = {"箭头", "文本输入", "调整窗口大小"};
+            ImGuiMouseCursor const kinds[3] = {ImGuiMouseCursor_Arrow, ImGuiMouseCursor_TextInput, ImGuiMouseCursor_ResizeNWSE};
+            ImU32 const fill   = IM_COL32(255, 255, 255, 255);
+            ImU32 const border = IM_COL32(0, 0, 0, 255);
+            ImU32 const shadow = IM_COL32(0, 0, 0, 120);
+            for (int i = 0; i < 3; ++i) {
+                int const col = i % cols;
+                if (col > 0) ImGui::SameLine(0.0f, gap);
+                ImGui::Dummy(ImVec2(cellW, cellH));
+                ImVec2 const p0 = ImGui::GetItemRectMin();
+                dl->AddRectFilled(ImVec2(p0.x + 3.0f, p0.y + 2.0f), ImVec2(p0.x + cellW - 3.0f, p0.y + cursorH - 2.0f), IM_COL32(20, 22, 28, 170), 4.0f);
+                ImVec2 const center(p0.x + cellW * 0.5f, p0.y + cursorH * 0.5f);
+                // RenderMouseCursor 的 pos 为热点：箭头热点在尖端（左上），文本 / 缩放热点在中心
+                ImVec2 pos = center;
+                if (kinds[i] == ImGuiMouseCursor_Arrow) pos = ImVec2(center.x - 9.0f * sc, center.y - 13.0f * sc);
+                else if (kinds[i] == ImGuiMouseCursor_ResizeNWSE) pos = ImVec2(center.x - 2.0f * sc, center.y);
+                ImGui::RenderMouseCursor(pos, sc, kinds[i], fill, border, shadow);
                 ImVec2 const ls = ImGui::CalcTextSize(labels[i]);
                 dl->AddText(
                     ImVec2(p0.x + (cellW - ls.x) * 0.5f, p0.y + cursorH + 1.0f),
