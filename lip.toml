@@ -1,10 +1,10 @@
-﻿# Since v1.5.0 the package id is the repository's current address. Releases 1.0.1-1.4.0 were
+# Since v1.5.0 the package id is the repository's current address. Releases 1.0.1-1.4.0 were
 # published under the account's former name (github.com/damnminecraftxyzxyzxyz-ship-it/BediEditor):
 # GitHub redirects the old address, and levimc.org keeps that old id as an unlisted "old address"
 # page (with the 1.0.1-1.4.0 releases) that points at this page; new releases live here.
 format = 4
 id = "github.com/Love1sAllYouNeed/BediEditor"
-version = "1.9.3"
+version = "1.9.4"
 
 [info]
 name = "BediEditor"

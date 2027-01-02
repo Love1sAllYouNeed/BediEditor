@@ -24,6 +24,10 @@ struct Result {
 // path 形如 .../ench/0/id、ench/0/id、.../StoredEnchantments/2/id（根路径可在任意层级）。
 bool isEnchantIdPath(std::string const& path);
 
+// 在 InputText 之前调用：浮层打开时认领 ↑/↓/Tab/滚轮键（LockThisFrame），
+// 让 InputText 不消费上下键（长按不会退出编辑 / 移动光标），滚轮归列表。
+void preInputKeys(char const* id);
+
 // buf 为输入框文本缓冲（初始为当前数字的十进制文本）；currentValue 为标签当前值。
 Result draw(char const* id, char* buf, size_t bufSize, int currentValue);
 

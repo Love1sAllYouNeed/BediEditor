@@ -70,6 +70,10 @@ struct Result {
 // 返回的引用在进程生命周期内保持稳定（首次调用时构建并缓存）；用于只读遍历。
 std::vector<assets::IdEntry> const& candidates(Kind kind);
 
+// 在 InputText 之前调用：浮层打开时认领 ↑/↓/Tab/滚轮键（LockThisFrame），
+// 让 InputText 不消费上下键（长按可在列表中连续切换而不退出编辑 / 移动光标），滚轮归列表。
+void preInputKeys(char const* id);
+
 // 紧跟在 InputText 之后调用。id 为稳定的 ImGui ID 后缀（例如节点路径 / 字段名）。
 Result draw(char const* id, char* buf, size_t bufSize, Kind kind);
 

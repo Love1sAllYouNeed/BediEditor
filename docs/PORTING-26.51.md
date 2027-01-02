@@ -23,6 +23,11 @@ xmake -r
 | `stb` | 2025.03.14 | 贴图解码（stb_image） |
 | `levibuildscript` / `imgui` / `nlohmann_json` | 同主线 | |
 
+## v1.9.4 同步说明（2027-01-02 晚）
+
+- 26.51 分支与主线同步 v1.9.4 全部改动：`NameSuggest` / `EnchantSuggest` 在浮层打开时预认领 ↑↓/Tab/滚轮键（长按连续切换不退出编辑；滚轮滚列表）；两套候选列表加平滑滚动动画；`InventoryEditor` 弹窗打开淡入 / 关闭淡出；版本与关于页同步。26.51 专属 `PlayerHook.h` / `MapView.cpp` 未改。
+- 构建：26.51 DLL SHA-256 `4C0F31AD021EA2EE223A4C60E58183873610B882F80E607BB2121D85689BB0A7`（4,279,296 B）；仅构建验证（未实机）。
+
 ## v1.9.3 同步说明（2027-01-02 晚）
 
 - 26.51 分支与主线同步 v1.9.3 全部改动：方块实体 SNBT 自动换行；搜索改拼音首字母/全拼+重定向；1.26.60 方块 ID 表 1507 条 + 36 旧别名；草/树叶等群系染色与草侧 overlay 叠加、平面植物图标；tag 分隔条移到底部；提示收纳；写入/重新读取按钮主题色；魔咒 id 列表（`EnchantIds.inc` + `EnchantSuggest`）。

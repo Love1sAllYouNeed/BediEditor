@@ -435,7 +435,8 @@ struct State {
     std::string originBuf;        // 激活时的初始文本（用于失焦自动套用候选；Esc 恢复原文本时不误套用）
     int     highlight   = 0;
     int     scrollTo    = -1;     // 待“滚动到可见”的行号；-1 表示无
-    float   scrollY     = 0.0f;
+    float   scrollY     = 0.0f;   // 动画显示中的滚动位置
+    float   scrollTarget = 0.0f;  // 目标滚动位置（滚轮 / 键盘导航）
     std::string query;
     Kind    filterKind  = Kind::Auto;
     bool    filteredReady = false;
@@ -459,6 +460,7 @@ void ensureFilter(State& st, char const* buf, Kind kind) {
     st.filteredReady = true;
     st.highlight    = 0;
     st.scrollTo     = 0;
+    st.scrollTarget = 0.0f;
 }
 
 bool writeBuf(char* buf, size_t bufSize, std::string const& id) {
@@ -497,6 +499,18 @@ std::vector<assets::IdEntry> const& candidates(Kind kind) {
 void reset() {
     // 线程安全：只置请求位；状态清空在渲染线程的 draw() 开头完成。
     sResetRequest.store(true, std::memory_order_release);
+}
+
+void preInputKeys(char const* id) {
+    if (!id || !id[0]) return;
+    ImGuiID const key = ImGui::GetID(id);
+    auto          it  = gStates.find(key);
+    if (it == gStates.end() || !it->second.open) return;
+    // 浮层打开时把上下键 / Tab / 滚轮认领给本浮层：长按上下键只移动候选高亮，绝不会被 InputText 当作光标移动或失焦。
+    ImGui::SetKeyOwner(ImGuiKey_UpArrow, key, ImGuiInputFlags_LockThisFrame);
+    ImGui::SetKeyOwner(ImGuiKey_DownArrow, key, ImGuiInputFlags_LockThisFrame);
+    ImGui::SetKeyOwner(ImGuiKey_Tab, key, ImGuiInputFlags_LockThisFrame);
+    ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, key, ImGuiInputFlags_LockThisFrame | ImGuiInputFlags_LockUntilRelease);
 }
 
 Result draw(char const* id, char* buf, size_t bufSize, Kind kind) {
@@ -546,9 +560,11 @@ Result draw(char const* id, char* buf, size_t bufSize, Kind kind) {
     bool const    enter = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)
                         || io.KeysData[ImGuiKey_Enter - ImGuiKey_NamedKey_BEGIN].Down || io.KeysData[ImGuiKey_KeypadEnter - ImGuiKey_NamedKey_BEGIN].Down;
     bool const    esc   = ImGui::IsKeyPressed(ImGuiKey_Escape, false) || io.KeysData[ImGuiKey_Escape - ImGuiKey_NamedKey_BEGIN].Down;
-    bool const    tab   = ImGui::IsKeyPressed(ImGuiKey_Tab, false) && !io.KeyCtrl && !io.KeyAlt;
-    bool const    up    = ImGui::IsKeyPressed(ImGuiKey_UpArrow, true);
-    bool const    down  = ImGui::IsKeyPressed(ImGuiKey_DownArrow, true);
+    // 带 owner 的查询：preInputKeys 已把上下键 / Tab / 滚轮认领给本浮层（owner=stateKey）；
+    // 长按上下键会连续切换候选，输入框保持激活。
+    bool const    tab   = ImGui::IsKeyPressed(ImGuiKey_Tab, ImGuiInputFlags_None, stateKey) && !io.KeyCtrl && !io.KeyAlt;
+    bool const    up    = ImGui::IsKeyPressed(ImGuiKey_UpArrow, ImGuiInputFlags_Repeat, stateKey);
+    bool const    down  = ImGui::IsKeyPressed(ImGuiKey_DownArrow, ImGuiInputFlags_Repeat, stateKey);
 
     // ---- 2) 输入框已失焦：先处理上一帧仍打开的浮层（Enter / 鼠标点击 / 失焦） ----
     if (!active) {
@@ -703,9 +719,10 @@ Result draw(char const* id, char* buf, size_t bufSize, Kind kind) {
         }
     } else {
         // 新打开 / 重新打开：高亮第一项并回到列表顶部。
-        st.highlight = 0;
-        st.scrollTo  = 0;
-        st.scrollY   = 0.0f;
+        st.highlight    = 0;
+        st.scrollTo     = 0;
+        st.scrollY      = 0.0f;
+        st.scrollTarget = 0.0f;
         if (up || down) ImGui::NavMoveRequestCancel();
     }
 
@@ -731,6 +748,32 @@ Result draw(char const* id, char* buf, size_t bufSize, Kind kind) {
     float const  spacing  = ImGui::GetStyle().ItemSpacing.y;
     float const  winH     = kPad * 2.0f + listH + spacing + hintSize.y;
 
+    // 滚轮：浮层打开时滚轮归候选列表（preInputKeys 已认领滚轮，弹窗正文 / 下方的 NBT 树不会被带走滚动）。
+    if (st.open && io.MouseWheel != 0.0f && maxScroll > 0.0f) {
+        st.scrollTarget = std::clamp(st.scrollTarget - io.MouseWheel * rowH * 3.0f, 0.0f, maxScroll);
+        st.scrollTo     = -1;
+        sWheelOverlay   = true;
+    }
+    // 键盘导航 / 新打开 / 筛选变化：把高亮行滚入可见区（只改目标，由缓动追上）
+    if (st.scrollTo >= 0) {
+        float const top = static_cast<float>(st.scrollTo) * rowH;
+        float const bot = top + rowH;
+        if (top < st.scrollTarget) st.scrollTarget = top;
+        else if (bot > st.scrollTarget + listH) st.scrollTarget = bot - listH;
+        st.scrollTo = -1;
+    }
+    st.scrollTarget = std::clamp(st.scrollTarget, 0.0f, maxScroll);
+    // 平滑滚动动画（1 - exp(-dt * 16)；关闭「界面平滑滚动」时直接到位）
+    if (th.animScroll()) {
+        float const k    = 1.0f - std::exp(-io.DeltaTime * 16.0f);
+        float const diff = st.scrollTarget - st.scrollY;
+        if (std::fabs(diff) < 0.35f) st.scrollY = st.scrollTarget;
+        else st.scrollY += diff * k;
+    } else {
+        st.scrollY = st.scrollTarget;
+    }
+    st.scrollY = std::clamp(st.scrollY, 0.0f, maxScroll);
+
     float x = std::clamp(inputMin.x, vpPos.x + 4.0f, std::max(vpPos.x + 4.0f, vpPos.x + vpSize.x - winW - 4.0f));
     float const belowY = inputMax.y + 2.0f;
     float const aboveY = inputMin.y - winH - 2.0f;
@@ -755,19 +798,7 @@ Result draw(char const* id, char* buf, size_t bufSize, Kind kind) {
 
     bool const winHovered  = mouse.x >= wMin.x && mouse.x <= wMax.x && mouse.y >= wMin.y && mouse.y <= wMax.y;
     bool const mouseInList = mouse.x >= listMin.x && mouse.x <= listMax.x && mouse.y >= listMin.y && mouse.y <= listMax.y;
-    if (winHovered) sWheelOverlay = true; // 供 NbtTreeView 等抑制下层滚动（下一帧生效）
-
-    // 鼠标滚轮：只滚动候选列表；认领滚轮键，避免带动下层窗口（NBT 树 / 弹窗正文）。
-    if (winHovered && mouseInList && maxScroll > 0.0f) {
-        ImGui::SetKeyOwner(
-            ImGuiKey_MouseWheelY,
-            stateKey,
-            ImGuiInputFlags_LockThisFrame | ImGuiInputFlags_LockUntilRelease
-        );
-        if (io.MouseWheel != 0.0f) {
-            st.scrollY = std::clamp(st.scrollY - io.MouseWheel * rowH * 3.0f, 0.0f, maxScroll);
-        }
-    }
+    if (winHovered || (st.open && io.MouseWheel != 0.0f)) sWheelOverlay = true; // 供 NbtTreeView 等抑制下层滚动（下一帧生效）
 
     int hoveredRow = -1;
     if (winHovered && mouseInList && count > 0 && st.scrollY >= 0.0f) {

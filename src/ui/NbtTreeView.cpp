@@ -2702,6 +2702,7 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
             std::snprintf(init, sizeof(init), "%d", static_cast<int>(t.data));
             auto& buf = bufFor(key, init, 64);
             ImGui::SetNextItemWidth(fitInputWidth(std::string(buf.data()), "39", numMaxW));
+            enchsuggest::preInputKeys((path + "#es").c_str()); // 浮层打开时先认领 ↑↓/Tab/滚轮
             bool changed = ImGui::InputText("##v", buf.data(), buf.size());
             (void)changed;
             if (ImGui::IsItemActivated()) noteInlineActivated();
@@ -2793,6 +2794,7 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
             std::snprintf(init, sizeof(init), "%d", t.data);
             auto& buf = bufFor(key, init, 64);
             ImGui::SetNextItemWidth(fitInputWidth(std::string(buf.data()), "39", numMaxW));
+            enchsuggest::preInputKeys((path + "#es").c_str()); // 浮层打开时先认领 ↑↓/Tab/滚轮
             bool changed = ImGui::InputText("##v", buf.data(), buf.size());
             (void)changed;
             if (ImGui::IsItemActivated()) noteInlineActivated();
@@ -2962,11 +2964,6 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
         float const maxW = std::max(160.0f, std::min(availW - 6.0f, 720.0f));
         float const minW = std::min(220.0f * sc, maxW);
         float const w    = std::clamp(fitInputWidth(std::string(buf.data()), "", maxW), minW, maxW);
-        ImGui::SetNextItemWidth(w);
-        bool changed = ImGui::InputText("##v", buf.data(), buf.size());
-        if (ImGui::IsItemActivated()) noteInlineActivated();
-        bool const done  = ImGui::IsItemDeactivatedAfterEdit();
-        bool const deact = ImGui::IsItemDeactivated();
         // ID 自动补全：Name（物品）、identifier（实体）、id（方块/方块实体）编辑时弹出候选列表（图标 + 中文名）
         bool              useSuggest = false;
         suggest::Kind     sgKind     = suggest::Kind::Item;
@@ -2983,6 +2980,12 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
             useSuggest = !isDisplayName;
             sgKind     = suggest::Kind::Item;
         }
+        ImGui::SetNextItemWidth(w);
+        if (useSuggest) suggest::preInputKeys((path + "#sg").c_str()); // 浮层打开时先认领 ↑↓/Tab/滚轮
+        bool changed = ImGui::InputText("##v", buf.data(), buf.size());
+        if (ImGui::IsItemActivated()) noteInlineActivated();
+        bool const done  = ImGui::IsItemDeactivatedAfterEdit();
+        bool const deact = ImGui::IsItemDeactivated();
         suggest::Result sg{};
         // 注意：Enter / 鼠标点击候选时 InputText 会在同一帧失焦（done/deact=true），此时仍必须调用 draw()，
         // 由 NameSuggest 的失焦帧逻辑把候选写入 buf；否则只有 Tab / ↑↓ 生效。普通失焦时 draw() 只关闭浮层。
