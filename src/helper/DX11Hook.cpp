@@ -10,6 +10,8 @@
 #include <backends/imgui_impl_dx11.h>
 #include <backends/imgui_impl_win32.h>
 #include <imgui.h>
+#include <imgui_internal.h> // GImGui / HoveredWindow：窗口缩放光标检测
+
 
 #include <ll/api/memory/Hook.h>
 
@@ -294,6 +296,12 @@ void renderImGuiFrame(ID3D11RenderTargetView* rtv) {
         ImGui_ImplWin32_NewFrame();
     }
     ImGui_ImplDX11_NewFrame();
+    // 默认鼠标光标（ImGui 软件光标：箭头 / 文本 I 型 / 窗口缩放）大小（50%–200%）；地图选区光标由 MapView 自绘并单独缩放
+    ImGui::GetStyle().MouseCursorScale = std::clamp(
+        UiTheme::getInstance().settings().defaultCursorScale,
+        UiTheme::kMinDefaultCursorScale,
+        UiTheme::kMaxDefaultCursorScale
+    );
     ImGui::NewFrame();
     if (EditorWindow::getInstance().isOpen()) {
         assets::frameReset();
@@ -301,6 +309,42 @@ void renderImGuiFrame(ID3D11RenderTargetView* rtv) {
     }
 
     EditorWindow::getInstance().draw();
+
+    // 窗口缩放光标：编辑器使用 ImGui 软件光标，且设置了 NoMouseCursorChange，ImGui 不会自动设置
+    // 缩放光标形状；这里在鼠标悬停可缩放窗口的边缘时手动 SetMouseCursor（箭头/文本输入等由控件自行设置）。
+    if (EditorWindow::getInstance().isOpen()) {
+        ImGuiContext& g = *GImGui;
+        if (g.MouseCursor == ImGuiMouseCursor_Arrow && g.OpenPopupStack.Size == 0) {
+            ImVec2 const m = g.IO.MousePos;
+            // HoveredWindow 可能是覆盖窗口边缘的子窗口；从后往前找鼠标所在的最上层可缩放根窗口
+            ImGuiWindow* w = nullptr;
+            for (int i = g.Windows.Size - 1; i >= 0; --i) {
+                ImGuiWindow* cw = g.Windows[i];
+                if (!cw || !cw->Active) continue;
+                if (cw->Flags & (ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_Popup | ImGuiWindowFlags_Tooltip | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMouseInputs)) continue;
+                ImVec2 const cmx(cw->Pos.x + cw->Size.x, cw->Pos.y + cw->Size.y);
+                if (m.x < cw->Pos.x || m.x > cmx.x || m.y < cw->Pos.y || m.y > cmx.y) continue;
+                w = cw;
+                break;
+            }
+            if (w) {
+                ImVec2 const mn = w->Pos;
+                ImVec2 const mx(mn.x + w->Size.x, mn.y + w->Size.y);
+                float const  b  = 9.0f;
+                bool const   left   = m.x >= mn.x && m.x <= mn.x + b;
+                bool const   right  = m.x >= mx.x - b && m.x <= mx.x;
+                bool const   top    = m.y >= mn.y && m.y <= mn.y + b;
+                bool const   bottom = m.y >= mx.y - b && m.y <= mx.y;
+                if ((left || right) && (top || bottom)) {
+                    ImGui::SetMouseCursor(((left && top) || (right && bottom)) ? ImGuiMouseCursor_ResizeNWSE : ImGuiMouseCursor_ResizeNESW);
+                } else if (top || bottom) {
+                    ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+                } else if (left || right) {
+                    ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+                }
+            }
+        }
+    }
 
     // 自诊断指示器：窗口关闭时左上角画一个绿色小方块，证明渲染管线在工作
     if (!EditorWindow::getInstance().isOpen() && world().inWorld) {

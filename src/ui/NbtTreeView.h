@@ -44,6 +44,9 @@ public:
     void draw();
     // 作为嵌入组件使用（如物品栏弹窗内嵌的 tag 树）：不触发全局物品栏弹窗关闭/绘制/入口按钮
     void setEmbedded(bool v) { mEmbedded = v; }
+    // 快速向根 Compound 添加常用物品 tag（display / ench / Unbreakable / Damage）；已存在则不覆盖。
+    // 会记录撤销快照并标记已修改；调用方负责在应用/关闭时写回。
+    bool quickAddTag(std::string const& name);
 
 private:
     // 内部剪贴板条目：节点名（列表元素用 "#idx"）+ 值拷贝

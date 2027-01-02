@@ -193,7 +193,7 @@ Info const* findBase(std::string_view key) {
         add("Items", "物品列表", "容器 / 物品栏内的物品列表（每项含 Slot 与物品堆叠字段）。");
         add("Slot", "槽位编号", "物品所在的槽位编号。");
         add("Count", "数量", "物品在单个槽位里的数量。");
-        add("Damage", "元数据 / 损坏值", "物品元数据（不储存剑/镐的损害）；在物品 tag 下表示已消耗的耐久度。");
+        add("Damage", "元数据 / 损坏值", "物品栏字段 Damage 是元数据（数据值）；物品 tag 内的 Damage 是已消耗的耐久度（损坏值）。");
         add("Name", "名称", "名称（物品ID / 属性ID / 显示名称，视上下文而定）。");
         add("tag", "物品附加数据", "物品的附加 NBT 数据（display、ench、Damage 等）。");
         add("WasPickedUp", "是否被捡起过", "物品是否被玩家捡起过。");
@@ -464,8 +464,8 @@ Info lookupItem(std::string_view name, Segs const& segs, std::string_view parent
         return findBase("id") ? *findBase("id") : Info{};
     }
     if (name == "Damage") {
-        if (inTag) return {"已消耗耐久", "物品已消耗的耐久度（默认 0；仅在具有耐久度组件时出现）。"};
-        return {"元数据", "物品的元数据（不储存剑/镐的损害数据）。"};
+        if (inTag) return {"损坏值", "物品已消耗的耐久度（0 = 全新，数值越大越接近损坏）。注意：物品栏字段 Damage 是元数据，不是损坏值；这里的 tag/Damage 才是损坏值。"};
+        return {"元数据", "物品的数据值 / 元数据（用于区分变种等），不是耐久损坏值；损坏值在 tag 内的 Damage。"};
     }
     if (name == "Count") return {"数量", "物品在单个槽位里的数量。"};
     if (name == "Slot") return {"槽位编号", "物品所在的槽位编号（如箱子 0–26、玩家物品栏 0–35 等）。"};
@@ -475,7 +475,7 @@ Info lookupItem(std::string_view name, Segs const& segs, std::string_view parent
     if (name == "display") return {"显示属性", "物品的显示属性：Name 显示名称、Lore 描述文本等。"};
     if (name == "Lore") return {"描述文本", "显示为物品描述的字符串列表。"};
     if (name == "RepairCost") return {"修理惩罚", "使用铁砧修复、合并或重命名时，增加到基础等级成本中的经验等级数。"};
-    if (name == "Unbreakable") return {"无法破坏", "为 1 时物品不会消耗耐久度（不显示提示框文字）。"};
+    if (name == "Unbreakable") return {"无法破坏", "为 1 时物品不会消耗耐久度（不显示提示框文字）。Ctrl + 双击物品栏 tag 提示词可快速添加。"};
     if (name == "ench") return {"附魔列表", "物品附有的魔咒列表（每项含 id 魔咒ID、lvl 等级）。"};
     if (name == "lvl") return {"魔咒等级", "魔咒的等级（1 起）。"};
     if (name == "customColor") return {"自定义颜色", "自定义 RGB 颜色（染色物品 / 皮革马铠 / 烟火之星等）。"};

@@ -40,6 +40,7 @@ struct UiSettings {
     float biomeListHeight = 180.0f;                  // 群系列表高度（可在群系页拖动分隔条调整；80..600）
     float hsaListHeight   = 200.0f;                  // HSA 读取结果列表高度（可在区块页拖动分隔条调整；80..600）
     float cursorScale     = 1.0f;                    // 地图选区自绘光标缩放（0.50..2.00；设置页「地图光标」可调并实时预览）
+    float defaultCursorScale = 1.0f;                 // 默认鼠标光标（箭头 / 文本 I 型 / 窗口缩放）缩放（0.50..2.00；设置页「默认光标」可调并实时预览）
     // ---- 经典页签布局（可拖动排序 / 拖出为新窗口；仅经典页签模式）----
     std::vector<int>                tabOrder;      // 主窗口页签顺序（page id；空 = 默认 0..8）
     std::vector<DetachedTabSetting> detachedTabs;  // 独立窗口（按页）
@@ -69,6 +70,9 @@ public:
     static constexpr float kMinCursorScale     = 0.5f;
     static constexpr float kMaxCursorScale     = 2.0f;
     static constexpr float kDefaultCursorScale = 1.0f;
+    static constexpr float kMinDefaultCursorScale     = 0.5f;
+    static constexpr float kMaxDefaultCursorScale     = 2.0f;
+    static constexpr float kDefaultDefaultCursorScale = 1.0f;
 
     static char const* accentPresetName(int index);
     static ImVec4      accentPresetColor(int index);

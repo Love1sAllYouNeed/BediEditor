@@ -1317,6 +1317,47 @@ bool NbtTreeView::doAddChild() {
     return true;
 }
 
+bool NbtTreeView::quickAddTag(std::string const& name) {
+    if (!mLoaded) {
+        warn("尚未载入 NBT，无法添加 tag");
+        return false;
+    }
+    if (mRoot.mTags.find(name) != mRoot.mTags.end()) {
+        info("tag 已包含「" + name + "」（未覆盖；可在树中直接编辑）");
+        return false;
+    }
+    CompoundTagVariant value;
+    if (name == "display") {
+        value = CompoundTagVariant(CompoundTag{});
+    } else if (name == "ench") {
+        ListTag list;
+        list.mType = Tag::Compound;
+        value      = CompoundTagVariant(std::move(list));
+    } else if (name == "Unbreakable") {
+        ByteTag t{};
+        t.data = 1;
+        value  = CompoundTagVariant(t);
+    } else if (name == "Damage") {
+        IntTag t{};
+        t.data = 0;
+        value  = CompoundTagVariant(t);
+    } else {
+        warn("不支持的快速添加标签：" + name);
+        return false;
+    }
+
+    pushUndo("快速添加标签");
+    mRoot[name] = std::move(value);
+    mBufs.clear();
+    pruneSelection();
+    markDirty();
+    if (name == "display") info("已添加 tag「display」(Compound；Ctrl+Z 可撤销)");
+    else if (name == "ench") info("已添加 tag「ench」(List<Compound>；Ctrl+Z 可撤销)");
+    else if (name == "Unbreakable") info("已添加 tag「Unbreakable」= 1 (Byte；Ctrl+Z 可撤销)");
+    else info("已添加 tag「Damage」= 0 (Int；Ctrl+Z 可撤销)");
+    return true;
+}
+
 // ---------------------------------------------------------------------------
 // 片段导出 / 导入
 // ---------------------------------------------------------------------------

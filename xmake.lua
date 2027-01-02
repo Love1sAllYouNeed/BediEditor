@@ -28,7 +28,7 @@ end
 
 target("BediEditor")
     add_rules("@levibuildscript/linkrule")
-    add_rules("@levibuildscript/modpacker", {modVersion = "1.9.0"})
+    add_rules("@levibuildscript/modpacker", {modVersion = "1.9.1"})
 
     add_packages("levilamina-client-sdk", "imgui", "nlohmann_json", "stb")
 
@@ -76,7 +76,7 @@ target("BediEditor")
             local manifest = io.readfile(path.join(os.projectdir(), "manifest.json"))
             manifest = manifest:gsub("%${modName}", "BediEditor")
                                :gsub("%${modFile}", "BediEditor.dll")
-                               :gsub("%${modVersion}", "1.9.0")
+                               :gsub("%${modVersion}", "1.9.1")
             io.writefile(path.join(outdir, "manifest.json"), manifest)
         end
         -- 实体外观图等资源（mods/BediEditor/assets/entities/*.png）

@@ -4,6 +4,11 @@
 // Only entries whose target texture exists; misses still fall back to regular candidates / block preview / spawn egg.
 struct ItemIconAlias { char const* id; char const* tex; };
 static ItemIconAlias const kItemIconAliases[] = {
+    {"mutton", "mutton_raw"},
+    {"cooked_mutton", "mutton_cooked"},
+    {"muttonRaw", "mutton_raw"},
+    {"muttonCooked", "mutton_cooked"},
+    {"salmon", "fish_salmon_raw"},
     {"acacia_boat", "boat_acacia"},
     {"acacia_door", "door_acacia"},
     {"acacia_sign", "sign_acacia"},

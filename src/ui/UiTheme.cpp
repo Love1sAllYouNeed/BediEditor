@@ -88,6 +88,8 @@ void UiTheme::clampSettings() {
     mSettings.hsaListHeight = std::clamp(mSettings.hsaListHeight, kMinHsaListHeight, kMaxHsaListHeight);
     if (!std::isfinite(mSettings.cursorScale)) mSettings.cursorScale = kDefaultCursorScale;
     mSettings.cursorScale = std::clamp(mSettings.cursorScale, kMinCursorScale, kMaxCursorScale);
+    if (!std::isfinite(mSettings.defaultCursorScale)) mSettings.defaultCursorScale = kDefaultDefaultCursorScale;
+    mSettings.defaultCursorScale = std::clamp(mSettings.defaultCursorScale, kMinDefaultCursorScale, kMaxDefaultCursorScale);
     // 快捷键合法性：1..254 且不能是 Esc（Esc 固定用于关闭编辑器 / 取消捕获）
     if (mSettings.editorKey <= 0 || mSettings.editorKey >= 0xFF || mSettings.editorKey == 0x1B) {
         mSettings.editorKey = 0x4D;
@@ -140,6 +142,7 @@ void UiTheme::load() {
                     if (j.contains("biomeListHeight") && j["biomeListHeight"].is_number()) mSettings.biomeListHeight = j["biomeListHeight"].get<float>();
                     if (j.contains("hsaListHeight") && j["hsaListHeight"].is_number()) mSettings.hsaListHeight = j["hsaListHeight"].get<float>();
                     if (j.contains("cursorScale") && j["cursorScale"].is_number()) mSettings.cursorScale = j["cursorScale"].get<float>();
+                    if (j.contains("defaultCursorScale") && j["defaultCursorScale"].is_number()) mSettings.defaultCursorScale = j["defaultCursorScale"].get<float>();
                     // 经典页签顺序 / 独立窗口（校验交给 TabManager::setState）
                     if (j.contains("tabOrder") && j["tabOrder"].is_array()) {
                         for (auto const& v : j["tabOrder"]) {
@@ -211,6 +214,7 @@ void UiTheme::save() {
         j["biomeListHeight"] = mSettings.biomeListHeight;
         j["hsaListHeight"]   = mSettings.hsaListHeight;
         j["cursorScale"]     = mSettings.cursorScale;
+        j["defaultCursorScale"] = mSettings.defaultCursorScale;
         if (!mSettings.tabOrder.empty()) j["tabOrder"] = mSettings.tabOrder;
         j["activeTab"] = mSettings.activeTab;
         if (mSettings.winGeomSet) {

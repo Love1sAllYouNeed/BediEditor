@@ -249,7 +249,7 @@ void EditorWindow::draw() {
         if (fadeClosing) ImGui::PushItemFlag(ImGuiItemFlags_Disabled, true);
 
         if (ImGui::BeginMenuBar()) {
-            ImGui::TextUnformatted("BediEditor 1.9.0");
+            ImGui::TextUnformatted("BediEditor 1.9.1");
             ImGui::EndMenuBar();
         }
 
@@ -856,7 +856,7 @@ void EditorWindow::drawInspectorTab() {
 }
 
 void EditorWindow::drawAboutTab() {
-    ImGui::TextUnformatted("BediEditor 1.9.0");
+    ImGui::TextUnformatted("BediEditor 1.9.1");
     ImGui::TextUnformatted("游戏内世界编辑器（LeviLamina Client），功能对齐 BedrockMap。");
     ImGui::Separator();
 
@@ -888,7 +888,11 @@ void EditorWindow::drawAboutTab() {
         );
         ImGui::TextWrapped(
             "地图光标：设置 → 地图光标可调「选区光标大小」50%%–200%%（默认 100%%、步进 5%%），下方实时预览选区 / 加选 / 减选 / 移动四种光标；"
-            "只影响地图画布上的自绘选区光标，不影响系统鼠标指针、按钮或其他控件。地图上拖动选区时的 1.08× 高亮放大会与设置值相乘，热点始终锚定在鼠标处。"
+            "只影响地图画布上的自绘选区光标，不影响默认鼠标光标（由下方「默认鼠标光标」单独控制）、按钮或其他控件。地图上拖动选区时的 1.08× 高亮放大会与设置值相乘，热点始终锚定在鼠标处。"
+        );
+        ImGui::TextWrapped(
+            "默认鼠标光标：设置 → 默认鼠标光标可调箭头 / 文本输入 I 型 / 调整窗口大小光标的大小 50%%–200%%（默认 100%%、步进 5%%），下方实时预览三种光标；"
+            "使用 ImGui 软件光标绘制并即时生效，保存到 ui.json 的 defaultCursorScale；不影响地图选区自绘光标。"
         );
         ImGui::TextWrapped(
             "窄窗口自适应：按钮 / 复选框 / 下拉框 / 滑块 / 输入框 / 说明文字在放不下时自动换行（按钮行可跨行排列）；过长的按钮标签已缩短并保留悬停提示；"
@@ -1078,6 +1082,16 @@ ImGui::TextWrapped(
             "各 NBT 编辑界面（树形 / SNBT）顶部都有该提示。"
         );
         ImGui::TextWrapped(
+            "v1.9.1 新增：实体 / 方块信息显示游戏内头像与中文名（实体优先使用 Wiki Face 头像，未配头像回退全身图；中文名取内置表）；"
+            "根标签行（导出片段 / 导入根标签——导入无名称 Compound 时需先填写标签名）；"
+            "物品栏 / 末影箱快捷编辑（Inventory / EnderChestInventory 行旁按钮：游戏内物品图标、Slot 值、ID 自动补全、数量、元数据（Damage）、内嵌 tag 树、添加 / 删除 / 应用 / 重置）；"
+            "物品 / 实体 / 方块 ID 自动补全（图标 + 中文名，↑↓ 切换、Tab 确认、Enter / 鼠标点击套用）；空槽位用空集符号（圆加斜杠）表示。"
+        );
+        ImGui::TextWrapped(
+            "注意：物品栏顶层的 Damage 是「元数据 / 数据值」（如羊毛颜色、药水类型、木头种类），不是耐久损坏值；损坏值在 tag 内的 Damage（Int，0 = 全新）。"
+            "编辑 tag 时，提示行里的 display / ench / Unbreakable / Damage 可分别悬停查看说明（悬停词会动画加粗并带下划线），按住 Ctrl 双击左键可快速把对应标签添加到 tag 根（已存在不覆盖，Ctrl+Z 可撤销）；空槽位没有 tag。"
+        );
+        ImGui::TextWrapped(
             "数值编辑：先鼠标点击数字输入框进入编辑（框内有焦点），再滚轮直接加减数值（Shift 加速：整数 ±10、浮点 ±1、十六进制 ±0x10）；"
             "仅悬停不会改值（避免滚动列表时误改其它数值）；点击其他位置或按 Enter/Esc 退出编辑后恢复普通滚动；"
             "行内 -/+ 按钮支持长按连续加减，按得越久越快（0.35s 后开始连发，间隔 0.11s→0.025s，步长 1→2→3→5→10，浮点按 0.1×步长）；一次长按只记一步撤销。"
@@ -1114,7 +1128,7 @@ ImGui::TextWrapped(
             "参考：bedrock-dev/BedrockMap（功能与格式）、bedrock-level（LevelDB / HSA / mcstructure 格式）、"
             "CoralFans-Dev/CoralMap（DX11 / ImGui 接入，CC0）、LeviLamina（加载器）；"
             "NBT 标签中文注解参考 Minecraft Wiki《基岩版存档格式》（实体格式 / 方块实体格式 / 物品格式）。"
-            "BediEditor 1.9.0，MIT 许可。"
+            "BediEditor 1.9.1，MIT 许可。"
         );
     }
 }
