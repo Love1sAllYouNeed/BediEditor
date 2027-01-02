@@ -1,3 +1,16 @@
+## v1.9.4 — 2027-01-02 晚（长按上下键 / 魔咒与 Name 列表滚轮 + 平滑滚动动画 / 物品栏·末影箱弹窗淡入淡出）
+
+修复 2027-01-02 21:01 反馈；26.60 主线与 26.51 兼容版同发。
+
+- **长按 ↑↓ 退出编辑**：`NameSuggest` / `EnchantSuggest` 浮层打开期间，调用方在 `InputText` 前用 `SetKeyOwner` 认领 ↑/↓/Tab（`EnchantSuggest` / `NameSuggest` 新增 `preInputKeys`，`NbtTreeView`、`InventoryEditor` 接入），浮层内改用带 owner 的 `IsKeyPressed(..., ImGuiInputFlags_Repeat, owner)`；长按 ↑/↓ 连续切换候选，输入框保持激活、光标不动。Enter / Tab / 点击 / 失焦套用不变。
+- **魔咒列表滚轮**：浮层打开时认领 `MouseWheelY`，滚轮滚动列表（鼠标在列表或输入框上均可），不再带动弹窗正文 / NBT 树；Name/ID 候选列表同样支持。
+- **平滑滚动动画**：两套候选列表加 `scrollTarget` + `1 - exp(-dt*16)` 缓动；打开 / 筛选 / 上下键 / 滚轮均平滑，受「界面平滑滚动」开关控制；其它列表沿用既有平滑滚动。
+- **弹窗淡入淡出**：物品栏 / 末影箱弹窗打开约 0.18s easeOutCubic、关闭约 0.16s smoothstep；`ModalWindowDimBg` 遮罩同步缩放 alpha；淡出期间 `ImGuiItemFlags_Disabled` 禁交互；关闭按钮 / Esc 先自动应用再淡出；外部强制关闭仍立即关闭。
+- **版本 / 文档**：1.9.4（xmake / manifest / lip / 关于页 v1.9.4 条目）；README / INSTALL / PROVENANCE / PORTING / CHANGELOG 同步；PROVENANCE 注明 v1.9.4 未新增数据/图标资源。
+- **验证（26.60 `BediT87` = 21:01 `testFOR` 副本，用户 660×913 / 字号 24 / 窗口 1962×1167）**：魔咒 42 条清空后长按 ↓ 1.6s → 中途 #27、松手 #31 忠诚且输入保持激活，关闭后保存 id=31 并重开可见；Name `grass` 长按 ↓ 1.2s → seagrass；`stone_axe` / `a` → `acacia_boat` Enter 套用正常；魔咒滚轮上滚 3 格 #23..#31 → #14..#22，Name `a` 滚轮下滚 3 格 acacia_boat… → angler_pottery…（逐帧确认动画、弹窗未动）；淡入亮度 195→232、淡出 232→184→关闭，关闭时自动应用成功。详见 `release-notes-v1.9.4.md`。
+- **构建**：26.60 DLL `18044CA38668942439C106CF1AAAC9204F3F8B426A02C702C58539D38F6CE777`（4,279,296 B）；26.51 DLL `4C0F31AD021EA2EE223A4C60E58183873610B882F80E607BB2121D85689BB0A7`（4,279,296 B）。26.51 仅构建验证。
+- **限制**：弹窗淡出仅用户关闭（按钮 / Esc）触发，外部强制关闭立即关闭；动画受「页面/窗口淡入」「界面平滑滚动」开关控制；滚轮仅在候选/魔咒浮层打开时归列表；26.51 未实机；`BediT87` 已删、`testFOR` 未进、`witch` 未改、世界 25、UI 恢复 21:01。
+
 # 更新记录
 
 ## v1.9.3 — 2027-01-02 晚（方块实体 SNBT 换行 / 拼音+重定向搜索 / 1.26.60 方块表与草方块染色 / 下沿分隔条 / 提示收纳 / 主题色按钮 / 魔咒 id 列表）

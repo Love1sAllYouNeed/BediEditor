@@ -133,8 +133,9 @@ struct State {
     std::string initialBuf;
     int         lastValue    = 0;
     int         highlight    = 0;
-    float       scrollY      = 0.0f;
-    float       scrollTo     = -1.0f;
+    float       scrollY      = 0.0f;   // 动画显示中的滚动位置
+    float       scrollTarget = 0.0f;   // 目标滚动位置（滚轮 / 键盘导航）
+    bool        reveal       = true;   // 本帧需把高亮行滚入可见区
     std::string query;
     bool        filterReady  = false;
     std::vector<int> filtered;
@@ -154,11 +155,12 @@ int rowIndexOfId(int id) {
 void ensureFilter(State& st, std::string const& buf) {
     std::string q = st.ignoreBuf ? std::string() : trimCopy(buf);
     if (st.filterReady && q == st.query) return;
-    st.query       = q;
-    st.filtered    = filterRows(q);
-    st.filterReady = true;
-    st.highlight   = 0;
-    st.scrollY     = 0.0f;
+    st.query        = q;
+    st.filtered     = filterRows(q);
+    st.filterReady  = true;
+    st.highlight    = 0;
+    st.scrollTarget = 0.0f;
+    st.reveal       = true;
 }
 
 bool applyRow(State& st, int row, char* buf, size_t bufSize, ImGuiID inputId, int& outValue) {
@@ -201,6 +203,18 @@ bool isEnchantIdPath(std::string const& path) {
     return list == "ench" || list == "StoredEnchantments" || list == "Enchantments";
 }
 
+void preInputKeys(char const* id) {
+    if (!id || !id[0]) return;
+    ImGuiID const key = ImGui::GetID(id);
+    auto          it  = gStates.find(key);
+    if (it == gStates.end() || !it->second.open) return;
+    // 只在浮层打开时认领：上下键交给列表导航（长按不再移动输入框光标 / 退出编辑）；Tab 交给列表确认；滚轮归列表。
+    ImGui::SetKeyOwner(ImGuiKey_UpArrow, key, ImGuiInputFlags_LockThisFrame);
+    ImGui::SetKeyOwner(ImGuiKey_DownArrow, key, ImGuiInputFlags_LockThisFrame);
+    ImGui::SetKeyOwner(ImGuiKey_Tab, key, ImGuiInputFlags_LockThisFrame);
+    ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, key, ImGuiInputFlags_LockThisFrame | ImGuiInputFlags_LockUntilRelease);
+}
+
 Result draw(char const* id, char* buf, size_t bufSize, int currentValue) {
     Result res;
     sWheelOverlay = false;
@@ -238,9 +252,11 @@ Result draw(char const* id, char* buf, size_t bufSize, int currentValue) {
     bool const   enterRaw = io.KeysData[ImGuiKey_Enter - ImGuiKey_NamedKey_BEGIN].Down || io.KeysData[ImGuiKey_KeypadEnter - ImGuiKey_NamedKey_BEGIN].Down;
     bool const   enter  = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) || enterRaw;
     bool const   esc    = ImGui::IsKeyPressed(ImGuiKey_Escape, false) || io.KeysData[ImGuiKey_Escape - ImGuiKey_NamedKey_BEGIN].Down;
-    bool const   tab    = (ImGui::IsKeyPressed(ImGuiKey_Tab, false) || io.KeysData[ImGuiKey_Tab - ImGuiKey_NamedKey_BEGIN].Down) && !io.KeyCtrl && !io.KeyAlt;
-    bool const   up     = ImGui::IsKeyPressed(ImGuiKey_UpArrow, true);
-    bool const   down   = ImGui::IsKeyPressed(ImGuiKey_DownArrow, true);
+    // 带 owner 的查询：preInputKeys 已把上下键 / Tab / 滚轮认领给本浮层（owner=stateKey）；
+    // 这样长按上下键会在列表里连续切换，而不会被 InputText 当作光标移动 / 退回编辑。
+    bool const   tab    = ImGui::IsKeyPressed(ImGuiKey_Tab, ImGuiInputFlags_None, stateKey) && !io.KeyCtrl && !io.KeyAlt;
+    bool const   up     = ImGui::IsKeyPressed(ImGuiKey_UpArrow, ImGuiInputFlags_Repeat, stateKey);
+    bool const   down   = ImGui::IsKeyPressed(ImGuiKey_DownArrow, ImGuiInputFlags_Repeat, stateKey);
     bool const   itemClicked = click && mouse.x >= inputMin.x && mouse.x <= inputMax.x && mouse.y >= inputMin.y && mouse.y <= inputMax.y;
 
     // 2) 输入框已失焦：处理上一帧仍打开的浮层（点击候选 / Enter）
@@ -293,7 +309,9 @@ Result draw(char const* id, char* buf, size_t bufSize, int currentValue) {
         st.initialBuf = buf;
         st.lastValue  = currentValue;
         st.filterReady = false;
-        st.scrollY    = 0.0f;
+        st.scrollY     = 0.0f;
+        st.scrollTarget = 0.0f;
+        st.reveal      = true;
         st.open       = true;
         int const cur = rowIndexOfId(currentValue);
         st.highlight  = cur >= 0 ? cur : 0;
@@ -371,6 +389,7 @@ Result draw(char const* id, char* buf, size_t bufSize, int currentValue) {
             if (count > 0) {
                 if (down) st.highlight = (st.highlight + 1) % count;
                 if (up) st.highlight = (st.highlight - 1 + count) % count;
+                st.reveal = true;
                 ImGui::NavMoveRequestCancel();
             }
         }
@@ -400,21 +419,31 @@ Result draw(char const* id, char* buf, size_t bufSize, int currentValue) {
     float const          spacing   = ImGui::GetStyle().ItemSpacing.y;
     float const          winH      = kPad * 2.0f + listH + spacing + hintSize.y;
 
-    // 滚动到高亮行
-    if (st.scrollTo >= 0.0f) {
-        float const top = st.scrollTo * rowH;
-        float const bot = top + rowH;
-        if (top < st.scrollY) st.scrollY = top;
-        else if (bot > st.scrollY + listH) st.scrollY = bot - listH;
-        st.scrollY = std::clamp(st.scrollY, 0.0f, maxScroll);
-        st.scrollTo = -1.0f;
-    } else if (st.highlight >= 0) {
-        float const top = st.highlight * rowH;
-        float const bot = top + rowH;
-        if (top < st.scrollY) st.scrollY = top;
-        else if (bot > st.scrollY + listH) st.scrollY = bot - listH;
-        st.scrollY = std::clamp(st.scrollY, 0.0f, maxScroll);
+    // 滚轮：浮层打开时滚轮归列表（preInputKeys 已认领，弹窗正文/树不会被带着滚）；累积到目标值后缓动。
+    if (st.open && io.MouseWheel != 0.0f && maxScroll > 0.0f) {
+        st.scrollTarget = std::clamp(st.scrollTarget - io.MouseWheel * rowH * 3.0f, 0.0f, maxScroll);
+        st.reveal       = false;
+        sWheelOverlay   = true;
     }
+    // 键盘导航 / 新打开 / 筛选变化：把高亮行滚入可见区（仅调整目标值，由下方缓动追上）
+    if (st.reveal && st.highlight >= 0) {
+        float const top = static_cast<float>(st.highlight) * rowH;
+        float const bot = top + rowH;
+        if (top < st.scrollTarget) st.scrollTarget = top;
+        else if (bot > st.scrollTarget + listH) st.scrollTarget = bot - listH;
+        st.reveal = false;
+    }
+    st.scrollTarget = std::clamp(st.scrollTarget, 0.0f, maxScroll);
+    // 平滑滚动动画（与其它列表一致：1 - exp(-dt * 16)，关闭平滑滚动时直接到位）
+    if (th.animScroll()) {
+        float const k = 1.0f - std::exp(-io.DeltaTime * 16.0f);
+        float const diff = st.scrollTarget - st.scrollY;
+        if (std::fabs(diff) < 0.35f) st.scrollY = st.scrollTarget;
+        else st.scrollY += diff * k;
+    } else {
+        st.scrollY = st.scrollTarget;
+    }
+    st.scrollY = std::clamp(st.scrollY, 0.0f, maxScroll);
 
     float x = std::clamp(inputMin.x, vpPos.x + 4.0f, std::max(vpPos.x + 4.0f, vpPos.x + vpSize.x - winW - 4.0f));
     float const belowY = inputMax.y + 2.0f;
@@ -439,12 +468,7 @@ Result draw(char const* id, char* buf, size_t bufSize, int currentValue) {
 
     bool const winHovered  = mouse.x >= wMin.x && mouse.x <= wMax.x && mouse.y >= wMin.y && mouse.y <= wMax.y;
     bool const mouseInList = mouse.x >= listMin.x && mouse.x <= listMax.x && mouse.y >= listMin.y && mouse.y <= listMax.y;
-    if (winHovered) sWheelOverlay = true;
-
-    if (winHovered && mouseInList && maxScroll > 0.0f) {
-        ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, stateKey, ImGuiInputFlags_LockThisFrame | ImGuiInputFlags_LockUntilRelease);
-        if (io.MouseWheel != 0.0f) st.scrollY = std::clamp(st.scrollY - io.MouseWheel * rowH * 3.0f, 0.0f, maxScroll);
-    }
+    if (winHovered || (st.open && io.MouseWheel != 0.0f)) sWheelOverlay = true;
 
     int hoveredRow = -1;
     if (winHovered && mouseInList && count > 0) {

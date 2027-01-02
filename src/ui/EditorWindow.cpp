@@ -249,7 +249,7 @@ void EditorWindow::draw() {
         if (fadeClosing) ImGui::PushItemFlag(ImGuiItemFlags_Disabled, true);
 
         if (ImGui::BeginMenuBar()) {
-            ImGui::TextUnformatted("BediEditor 1.9.3");
+            ImGui::TextUnformatted("BediEditor 1.9.4");
             ImGui::EndMenuBar();
         }
 
@@ -856,7 +856,7 @@ void EditorWindow::drawInspectorTab() {
 }
 
 void EditorWindow::drawAboutTab() {
-    ImGui::TextUnformatted("BediEditor 1.9.3");
+    ImGui::TextUnformatted("BediEditor 1.9.4");
     ImGui::TextUnformatted("游戏内世界编辑器（LeviLamina Client），功能对齐 BedrockMap。");
     ImGui::Separator();
 
@@ -1082,6 +1082,12 @@ ImGui::TextWrapped(
             "各 NBT 编辑界面（树形 / SNBT）顶部都有该提示。"
         );
         ImGui::TextWrapped(
+            "v1.9.4 新增 / 修复：① 列表长按上下键：魔咒列表与 Name/ID 候选列表在浮层打开时认领 ↑↓/Tab 键，长按可连续切换词条且不再退出编辑 / 移动输入框光标（单击行为不变）；"
+            "② 魔咒列表支持鼠标滚轮滚动：浮层打开时滚轮归列表，不再带动弹窗正文 / NBT 树；Name/ID 候选列表同样支持；"
+            "③ 魔咒列表与 Name/ID 候选列表加入平滑滚动动画（1-exp(-dt*16)，与其它列表一致；关闭「界面平滑滚动」时直接到位）；"
+            "④ 物品栏 / 末影箱弹窗加入打开淡入（约 0.18s）与关闭淡出（约 0.16s），遮罩同步淡入淡出，淡出期间禁止交互；关闭时仍先自动应用未提交修改。"
+        );
+        ImGui::TextWrapped(
             "v1.9.3 新增 / 修复：① 方块实体 SNBT 编辑接入自动换行（方块信息页「SNBT 文本」与玩家/实体页共用 SnbtEditor；写入时去掉字符串外换行）；"
             "② 搜索改为「拼音首字母 / 全拼 + 重定向」：游戏内无法用输入法输入中文，取消中文名子串搜索；cfk / caofangkuai → 草方块，旧 ID / 旧名重定向 grass→grass_block、tallgrass→short_grass、leaves→oak_leaves、yellow_flower→dandelion、shitou→stone 等，精确 ID 优先（stone → stone）；失焦自动套用候选（输入 cfk 后直接点「添加到槽位」会加入 grass_block）；"
             "③ 1.26.60 方块 ID 表全面更新（1507 条，Wiki Blocks2 + 原版语言）：补齐 grass_block / stone / oak_leaves / short_grass / tall_grass / dandelion / poppy / oak_planks / stone_bricks 等，并加 36 条旧方块别名（grass / tallgrass / leaves / wool / log / planks 等），修复「未知物品 / 缺少中文名」与草方块查不到的问题；"
@@ -1146,7 +1152,7 @@ ImGui::TextWrapped(
             "参考：bedrock-dev/BedrockMap（功能与格式）、bedrock-level（LevelDB / HSA / mcstructure 格式）、"
             "CoralFans-Dev/CoralMap（DX11 / ImGui 接入，CC0）、LeviLamina（加载器）；"
             "NBT 标签中文注解参考 Minecraft Wiki《基岩版存档格式》（实体格式 / 方块实体格式 / 物品格式）。"
-            "BediEditor 1.9.3，MIT 许可。"
+            "BediEditor 1.9.4，MIT 许可。"
         );
     }
 }

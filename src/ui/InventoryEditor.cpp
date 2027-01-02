@@ -13,7 +13,9 @@
 #include <mc/deps/nbt/UniqueTagPtr.h>
 
 #include <imgui.h>
-#include <imgui_internal.h> // OpenPopupStack / BeginPopupStack（嵌套弹窗判定，用于 Esc 不误关编辑器）
+#include <imgui_internal.h>
+
+#include <chrono> // OpenPopupStack / BeginPopupStack（嵌套弹窗判定，用于 Esc 不误关编辑器）
 
 #include <algorithm>
 #include <cmath>
@@ -346,6 +348,12 @@ struct EditorState {
 
     // Esc 判定：上一帧是否存在嵌套弹窗（NbtTreeView 的右键菜单 / 小模态窗）
     bool nestedPopupPrev = false;
+
+    // 打开淡入 / 关闭淡出（随 UiTheme::animPage() 总开关）
+    bool                               animStarted = false;
+    bool                               fadingOut   = false;
+    std::chrono::steady_clock::time_point animStart;
+    std::chrono::steady_clock::time_point fadeStart;
 };
 
 EditorState g;
@@ -411,6 +419,8 @@ void resetAll() {
     g.kind      = Kind::Inventory;
     g.slotCount = 36;
     g.list      = nullptr;
+    g.animStarted = false;
+    g.fadingOut   = false;
 }
 
 // 多个 NbtTreeView 实例（主窗口 + 独立窗口页签）都会调用 draw()。若 owner 窗口已连续一整帧没有被绘制
@@ -711,6 +721,8 @@ void open(std::string const& path, Kind kind, ListTag* list) {
     resetSession();
     g.open           = true;
     g.closeRequested = false;
+    g.animStarted    = false;
+    g.fadingOut      = false;
     g.path           = path;
     g.kind           = kind;
     g.list           = list;
@@ -821,11 +833,37 @@ void draw(std::function<void(char const*)> pushUndo, std::function<void()> markD
     ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(wantW, wantH), ImGuiCond_Appearing);
 
+    // ---- 打开淡入 / 关闭淡出 ----
+    // 与主窗口一致：动画开启时约 0.18s 淡入、0.16s 淡出（smoothstep / easeOutCubic），并同步淡入遮罩。
+    UiTheme&   th  = UiTheme::getInstance();
+    bool const anim = th.animPage();
+    auto const now = std::chrono::steady_clock::now();
+    float alpha = 1.0f;
+    if (g.fadingOut) {
+        float const t = std::clamp(std::chrono::duration<float>(now - g.fadeStart).count() / 0.16f, 0.0f, 1.0f);
+        alpha         = 1.0f - t * t * (3.0f - 2.0f * t);
+    } else if (anim) {
+        if (g.animStarted) {
+            float const t = std::clamp(std::chrono::duration<float>(now - g.animStart).count() / 0.18f, 0.0f, 1.0f);
+            alpha         = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t); // easeOutCubic
+        } else {
+            alpha = 0.0f;
+        }
+    }
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, alpha);
+    {
+        ImVec4 dim = ImGui::GetStyleColorVec4(ImGuiCol_ModalWindowDimBg);
+        dim.w *= alpha;
+        ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, dim);
+    }
+
     ImGuiWindowFlags const modalFlags =
         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
     // 不使用 p_open（标题栏 X）：关闭统一走底部「关闭」按钮 / Esc，以便先自动应用未提交修改。
     bool const modal = ImGui::BeginPopupModal(popupName, nullptr, modalFlags);
     if (!modal) {
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar();
         if (g.popupOpen) {
             // 弹窗被外部原因关闭（例如宿主窗口销毁）：清理状态，避免遗留悬空 list 指针。
             resetAll();
@@ -835,21 +873,28 @@ void draw(std::function<void(char const*)> pushUndo, std::function<void()> markD
         return;
     }
     g.popupOpen = true;
+    if (!g.animStarted) {
+        g.animStarted = true;
+        g.animStart   = now;
+    }
 
     // 外部 close() 请求（或列表失效）：不应用未提交修改，直接关闭。
     if (g.closeRequested || !g.open || !g.list) {
         ImGui::CloseCurrentPopup();
         g.popupOpen = false;
         ImGui::EndPopup();
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar();
         resetAll();
         return;
     }
+    // 关闭淡出期间屏蔽交互（用 ItemFlag 而不是 BeginDisabled，避免样式再乘 DisabledAlpha 导致画面突然变暗）
+    if (g.fadingOut) ImGui::PushItemFlag(ImGuiItemFlags_Disabled, true);
 
     // 本弹窗在 OpenPopupStack 中的下标：之后若 Size 更大，说明有嵌套弹窗（NbtTreeView 的菜单/小模态窗）。
     int const myPopupIndex = gctx.BeginPopupStack.Size - 1;
     bool const textWasActive  = ImGui::GetIO().WantTextInput; // 上一帧是否有输入框激活（Esc 先交给输入框 / 补全浮层）
     bool const nestedPopupPrev = g.nestedPopupPrev;
-    UiTheme&   th = UiTheme::getInstance();
 
     float const availW  = ImGui::GetContentRegionAvail().x;
     float const availH  = ImGui::GetContentRegionAvail().y;
@@ -1030,6 +1075,7 @@ void draw(std::function<void(char const*)> pushUndo, std::function<void()> markD
                 ImGui::Spacing();
                 ImGui::TextUnformatted("添加物品");
                 ImGui::SetNextItemWidth(-FLT_MIN);
+                suggest::preInputKeys("inv.add.id"); // 浮层打开时先认领 ↑↓/Tab/滚轮
                 bool const idChanged = ui::InputTextWithHint("##invAddId", "输入 ID / 拼音首字母 / 简称搜索…", g.addIdBuf, sizeof(g.addIdBuf));
                 suggest::Result const sr = suggest::draw("inv.add.id", g.addIdBuf, sizeof(g.addIdBuf), suggest::Kind::Item);
                 if (sr.applied || idChanged) {
@@ -1062,6 +1108,7 @@ void draw(std::function<void(char const*)> pushUndo, std::function<void()> markD
                 ImGui::Spacing();
                 ImGui::TextUnformatted("物品 ID（Name）");
                 ImGui::SetNextItemWidth(-FLT_MIN);
+                suggest::preInputKeys("inv.item.id"); // 浮层打开时先认领 ↑↓/Tab/滚轮
                 bool const idChanged = ui::InputTextWithHint("##invItemId", "minecraft:...", g.idBuf, sizeof(g.idBuf));
                 suggest::Result const sr = suggest::draw("inv.item.id", g.idBuf, sizeof(g.idBuf), suggest::Kind::Item);
                 if (sr.applied || idChanged) {
@@ -1522,30 +1569,45 @@ void draw(std::function<void(char const*)> pushUndo, std::function<void()> markD
         }
     }
 
-    // ---- 关闭：用户关闭（自动应用）/ Esc ----
+    // ---- 关闭：用户关闭（自动应用）/ Esc → 先淡出再真正关闭 ----
     bool closeNow = false;
+    if (g.fadingOut) {
+        float const t = std::chrono::duration<float>(now - g.fadeStart).count() / 0.16f;
+        if (t >= 1.0f) closeNow = true;
+    }
     auto tryUserClose = [&]() {
+        if (g.fadingOut || closeNow) return;
         if (g.workingIndex >= 0 && workingDirtyNow()) {
             if (!applyWorking(pushUndo, markDirty)) return; // 应用失败：保持打开，错误显示在字段区（下一帧）
         }
-        closeNow = true;
+        if (anim) {
+            g.fadingOut = true;
+            g.fadeStart = now;
+            g.animStarted = true;
+        } else {
+            closeNow = true;
+        }
     };
-    if (userClose) tryUserClose();
-    bool const escPressed = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
-    if (!closeNow && escPressed && !textWasActive && !nestedPopupPrev) {
-        // 输入框激活时 Esc 归输入框 / 补全浮层；嵌套弹窗打开时 Esc 先关嵌套弹窗。
-        tryUserClose();
-    }
-
-    if (!closeNow) {
-        g.nestedPopupPrev = (gctx.OpenPopupStack.Size > myPopupIndex + 1);
+    if (!g.fadingOut) {
+        if (userClose) tryUserClose();
+        bool const escPressed = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+        if (!closeNow && !g.fadingOut && escPressed && !textWasActive && !nestedPopupPrev) {
+            // 输入框激活时 Esc 归输入框 / 补全浮层；嵌套弹窗打开时 Esc 先关嵌套弹窗。
+            tryUserClose();
+        }
+        if (!closeNow && !g.fadingOut) {
+            g.nestedPopupPrev = (gctx.OpenPopupStack.Size > myPopupIndex + 1);
+        }
     }
     if (closeNow) {
         g.open      = false;
         g.popupOpen = false;
         ImGui::CloseCurrentPopup();
     }
+    if (g.fadingOut) ImGui::PopItemFlag();
     ImGui::EndPopup();
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
 
     if (closeNow) resetAll();
 }
