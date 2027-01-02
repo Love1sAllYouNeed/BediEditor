@@ -1,5 +1,6 @@
 ﻿#include "ui/NbtTreeView.h"
 #include "ui/InventoryEditor.h"
+#include "ui/EnchantSuggest.h"
 #include "ui/NameSuggest.h"
 #include "ui/UiLayout.h"
 
@@ -1874,7 +1875,7 @@ void NbtTreeView::draw() {
         // 若上一帧还有残余平滑缓动，也一并中止，保持当前滚动位置。
         bool const wheelOnNumeric = wheelOverNumericPrev && io.MouseWheel != 0.0f;
         bool const wheelNow = smoothScroll && mTreeHovered && io.MouseWheel != 0.0f && !io.WantTextInput
-                           && !wheelOnNumeric && !hasPopupAboveCurrentBegin() && !suggest::overlayConsumesWheel();
+                           && !wheelOnNumeric && !hasPopupAboveCurrentBegin() && !suggest::overlayConsumesWheel() && !enchsuggest::overlayConsumesWheel();
         if (smoothScroll) {
             if (wheelOnNumeric) {
                 mScrollActive = false; // 数值框接管滚轮：树停在当前位置
@@ -2433,6 +2434,23 @@ int64 addInt64Saturated(int64 v, long long delta) {
 
 } // namespace
 
+namespace {
+// 解析十进制整数（允许首尾空白；失败返回 false）；用于魔咒 id 文本输入失焦提交
+bool parseDecimalInt(char const* text, int& out) {
+    if (!text) return false;
+    while (*text == ' ' || *text == '\t') ++text;
+    if (!*text) return false;
+    char* end = nullptr;
+    long  v   = std::strtol(text, &end, 10);
+    if (!end || end == text) return false;
+    while (*end == ' ' || *end == '\t') ++end;
+    if (*end != '\0') return false;
+    if (v < -2147483647L - 1L || v > 2147483647L) return false;
+    out = static_cast<int>(v);
+    return true;
+}
+} // namespace
+
 void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std::string const& path) {
     ImGui::AlignTextToFramePadding();
     drawBadge(var.getId());
@@ -2545,6 +2563,11 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
         h.id      = ImGui::GetItemID();
         h.active  = ImGui::IsItemActive();
         h.hovered = ImGui::IsItemHovered();
+        // 魔咒列表浮层悬停时让出滚轮，避免带动下层 NBT 树 / 数值框
+        if (enchsuggest::overlayConsumesWheel()) {
+            h.hovered = false;
+            return h;
+        }
         // 仅“点击进入编辑”后（InputText/InputScalar 处于活动状态）才允许滚轮调值；仅悬停不改值（防止滚动误改其它数值）
         if (!h.active) return h;
         if (hasPopupAboveCurrentBegin()) {
@@ -2672,6 +2695,40 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
                 });
             }
             if (done) eraseBuf(key); // 放在滚轮处理之后：done 时 buf 可能已被移除，不能再写
+        } else if (enchsuggest::isEnchantIdPath(path)) {
+            // 魔咒 id（Short）：文本输入 + 魔咒列表浮层（参照 Wiki；可按数字 / 拼音首字母 / 全拼 / 标识符筛选）
+            std::string const key = path + "#ench";
+            char              init[24];
+            std::snprintf(init, sizeof(init), "%d", static_cast<int>(t.data));
+            auto& buf = bufFor(key, init, 64);
+            ImGui::SetNextItemWidth(fitInputWidth(std::string(buf.data()), "39", numMaxW));
+            bool changed = ImGui::InputText("##v", buf.data(), buf.size());
+            (void)changed;
+            if (ImGui::IsItemActivated()) noteInlineActivated();
+            bool const deact = ImGui::IsItemDeactivated();
+            enchsuggest::Result const es = enchsuggest::draw((path + "#es").c_str(), buf.data(), buf.size(), static_cast<int>(t.data));
+            if (es.applied) {
+                recordInlineUndo();
+                t.data = static_cast<short>(std::clamp(es.value, -32768, 32767));
+                markDirty();
+                if (deact) {
+                    eraseBuf(key);
+                    mPendingEditSnapshot = false;
+                }
+            } else if (deact) {
+                int  v  = 0;
+                bool ok = parseDecimalInt(buf.data(), v);
+                if (ok) {
+                    int const nv = std::clamp(v, -32768, 32767);
+                    if (nv != static_cast<int>(t.data)) {
+                        recordInlineUndo();
+                        t.data = static_cast<short>(nv);
+                        markDirty();
+                    }
+                }
+                eraseBuf(key);
+                mPendingEditSnapshot = false;
+            }
         } else {
             int v = static_cast<int>(t.data);
             ImGui::SetNextItemWidth(fitInputWidth(std::to_string(v), "-32768", numMaxW));
@@ -2730,6 +2787,36 @@ void NbtTreeView::drawLeaf(std::string const& name, CompoundTagVariant& var, std
                 });
             }
             if (done) eraseBuf(key); // 放在滚轮处理之后：done 时 buf 可能已被移除，不能再写
+        } else if (enchsuggest::isEnchantIdPath(path)) {
+            std::string const key = path + "#ench";
+            char              init[24];
+            std::snprintf(init, sizeof(init), "%d", t.data);
+            auto& buf = bufFor(key, init, 64);
+            ImGui::SetNextItemWidth(fitInputWidth(std::string(buf.data()), "39", numMaxW));
+            bool changed = ImGui::InputText("##v", buf.data(), buf.size());
+            (void)changed;
+            if (ImGui::IsItemActivated()) noteInlineActivated();
+            bool const deact = ImGui::IsItemDeactivated();
+            enchsuggest::Result const es = enchsuggest::draw((path + "#es").c_str(), buf.data(), buf.size(), t.data);
+            if (es.applied) {
+                recordInlineUndo();
+                t.data = es.value;
+                markDirty();
+                if (deact) {
+                    eraseBuf(key);
+                    mPendingEditSnapshot = false;
+                }
+            } else if (deact) {
+                int  v  = 0;
+                bool ok = parseDecimalInt(buf.data(), v);
+                if (ok && v != t.data) {
+                    recordInlineUndo();
+                    t.data = v;
+                    markDirty();
+                }
+                eraseBuf(key);
+                mPendingEditSnapshot = false;
+            }
         } else {
             ImGui::SetNextItemWidth(fitInputWidth(std::to_string(t.data), "-99999999", numMaxW));
             int          v       = t.data;

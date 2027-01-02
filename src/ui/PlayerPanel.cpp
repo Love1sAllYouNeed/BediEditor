@@ -122,7 +122,10 @@ void PlayerPanel::draw() {
 
     if (ImGui::BeginTabBar("playerNbtTabs")) {
         if (ImGui::BeginTabItem("树形编辑")) {
-            if (ui::Button("写入 NBT##ptree")) {
+            UiTheme::pushAccentButton();
+                bool const doWrite = ui::Button("写入 NBT##ptree");
+                UiTheme::popAccentButton();
+                if (doWrite) {
                 if (mTree.loaded()) {
                     edit::Request r;
                     r.kind     = edit::Request::Kind::LoadEntityNbt;
@@ -139,7 +142,10 @@ void PlayerPanel::draw() {
             // 先记录写按钮的悬停态，再画“重新读取”，避免在 SameLine 之间弹提示框干扰换行测量
             bool const writeHovered = !hints::inlineDesc() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
             ImGui::SameLine();
-            if (ui::Button("重新读取##ptree")) {
+            UiTheme::pushAccentButton();
+                bool const doRead = ui::Button("重新读取##ptree");
+                UiTheme::popAccentButton();
+                if (doRead) {
                 snap::requestEntityNbt(lp.runtimeId);
             }
             bool const readHovered = !hints::inlineDesc() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
@@ -156,7 +162,10 @@ void PlayerPanel::draw() {
             }
             float const rawH = std::max(200.0f, ImGui::GetFontSize() * 12.0f);
             mSnbt.draw("##playerNbtRaw", rawH);
-            if (ui::Button("写入 NBT##praw")) {
+            UiTheme::pushAccentButton();
+                bool const doWrite = ui::Button("写入 NBT##praw");
+                UiTheme::popAccentButton();
+                if (doWrite) {
                 edit::Request r;
                 r.kind     = edit::Request::Kind::LoadEntityNbt;
                 r.entityId = lp.runtimeId;
@@ -165,7 +174,10 @@ void PlayerPanel::draw() {
                 mReloadAt = mEditFrame + 30;
             }
             ImGui::SameLine();
-            if (ui::Button("重新读取##praw")) {
+            UiTheme::pushAccentButton();
+                bool const doRead = ui::Button("重新读取##praw");
+                UiTheme::popAccentButton();
+                if (doRead) {
                 snap::requestEntityNbt(lp.runtimeId);
             }
             hints::tipLast("重新读取：重新采集玩家最新 NBT（建议每次编辑前先点一次，避免用旧数据覆盖）");

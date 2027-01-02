@@ -1,5 +1,20 @@
 # 更新记录
 
+## v1.9.3 — 2027-01-02 晚（方块实体 SNBT 换行 / 拼音+重定向搜索 / 1.26.60 方块表与草方块染色 / 下沿分隔条 / 提示收纳 / 主题色按钮 / 魔咒 id 列表）
+
+- **方块实体 SNBT**：`BlockInspector.cpp` 改用 `SnbtEditor`（原 `InputTextMultiline` 不换行）；写入用 `s_snbt.raw()`；只读分支改 `TextWrapped(info.nbt)`。方块实体页「写入 NBT / 重新读取」改主题色。
+- **搜索**：`NameSuggest.cpp` 去中文名子串/前缀匹配，改「ID 精确 / 前缀 / 分词 / 子串 + 拼音首字母 / 全拼 + 重定向」；精确匹配与重定向优先（`stone`→`minecraft:stone` 先于 `stone_axe`）；新增 `NameSearch.inc`（2186 条拼音、2270 条重定向：旧 ID/旧名/简称/全部中文名）；失焦自动套用高亮候选（`cfk` 后直接点「添加到槽位」→ `grass_block`）；Esc 恢复原文不套用；`originBuf` 判定。修复 InputText 当帧锁定 Enter：Enter/Tab/失焦自动套用 + `io.KeysData[key - ImGuiKey_NamedKey_BEGIN].Down` 原始按键兜底（也加入 NameSuggest）。
+- **方块表**：`GameIdTables.inc` 方块表重写为 1507 条（Wiki Blocks2 2027-01-02 + 原版 en/zh lang；缺失按规则派生）；新增 `BlockAliases.inc` 36 条旧→新别名；`lowerIdMap` 别名覆盖旧物品表（`leaves` 行已从物品表移除）；`normalizeId` / `blockZh` / 图标均走新表 → 修复「未知物品 / 缺少中文名」。
+- **草方块 / 灰度贴图图标**：`GameAssets.cpp` 新增 `iconTintColor`（按 `mTintMethod` 取当前群系染色，失败用平原默认）、`tintImage`、`opaqueRatio`、`compositeOver`、`buildFlatIcon`；`buildBlockIcon` 顶面染色、草方块半透明 `grass_side` overlay 染色后叠 `dirt` 底、不透明草侧不整体染绿、树叶整体染色、十字/平面植物改平面图标；`loadBlockFace` 增加 Down 面读取。TGA 解码正常（stb 独立验证）。修复草方块图标发灰、草方块未知 ID。
+- **物品栏/末影箱**：`InventoryEditor.cpp` tag 分隔条移到下沿（`tagY = tagLabelY + tagLabelH`；splitter at `tagY + tagH`；reserve 含 splitterH）；tag 标题压缩为一行（4 词 + `(?)`）；移除内联 Damage/Ctrl/搜索/非 Compound 提示，改 `(!)` + tooltip / placeholder / 按钮 tooltip；空槽位 tag 区一行；`kFullHint` / 词 tip 更新（魔咒列表、拼音搜索）；箭头字符替换为「上下键」。
+- **主题色按钮**：`BlockInspector.cpp`、`PlayerPanel.cpp`、`EntityInspector.cpp` 共 12 个写入/重新读取按钮用 `UiTheme::pushAccentButton/popAccentButton`。
+- **魔咒 id 列表**：新增 `EnchantIds.inc`（42 条 Wiki 基岩版魔咒 0–41，含风爆/致密/破甲/突进）、`EnchantSuggest.h/.cpp`、`NameSearch.inc` 的魔咒拼音；`NbtTreeView.cpp` 在 Short/Int 分支识别 `isEnchantIdPath`（`ench`/`StoredEnchantments`/`Enchantments/<n>/id`）→ InputText + `enchsuggest::draw`；按数字/首字母/全拼/标识符筛选；上下键/Tab/Enter/点击/失焦套用；Short/Int 写回并入撤销栈；`isEnchantIdPath` 尾段匹配；Enter 当帧锁定修复；`overlayConsumesWheel` 让位。
+- **版本 / 文档**：1.9.3（xmake / manifest / lip / 关于页 v1.9.3 条目）；README / INSTALL / PROVENANCE / PORTING / ATTRIBUTION / CHANGELOG 同步（Wiki 数据 CC BY-NC-SA 3.0、pypinyin MIT）。
+- **实机（26.60 `BediT87` = 19:12 `testFOR` 副本）**：草方块图标绿顶+泥土侧+草边、中文名「草方块」；槽 9 新添加成功（已用 9）；`cfk`→草方块、`tallgrass`→矮草丛、`shitou`→石头、`grass`→grass_block 首位；`stone`→stone 首位；`cfk` 后直接点添加 → grass_block；魔咒 `sharp`→#9 锋利（Enter 后 id 0→9）、`loot`→#14 抢夺（点击后 0→14）；分隔条 357→433（invTagHeight=433，已恢复用户 357）；写入/重新读取为主题色。
+- **未逐项实机 / 限制**：分隔条双击恢复 260 未复测；方块实体 SNBT 未单独实机；`StoredEnchantments`、Int 类型 id、`leaves` 旧行移除后候选顺序未单独复测；4 条旧 ID 无新别名；9 条新方块中文名派生；技术/元素方块保留「元素：X」/英文；非灰度资源包草侧不整体染色；26.51 仅构建。
+- **环境**：`BediT87` 已删；`testFOR` 未进（level 19:12、db 17:56）；`witch` 未改；26.60 25 世界；`ui.json` 恢复用户 19:55 状态（activeTab=0、1511,349,1276×1149、字号 24、浅色、cursorScale=0.9、defaultCursorScale=1.55、invTagHeight=357）；26.51 未动；临时脚本/截图清理。
+- **构建**：26.60 DLL `7EDA6D7D73613846840192B3A7C01A86556A0B3090EB11462EBB972530CBBD42`（4,274,176 B）；26.51 DLL `63C74BA6DB7214979C49D4D092A744E989153B13ABA6108B68DCB7D614E60409`（4,274,176 B）；zip `BediEditor-v1.9.3-mc1.26.60-ll26.60.x.zip`（6,161,548 B，SHA-256 `354f65682700fb2940f2d829dbf38c67f817f15d0b33c13b2d0013699e333211`）、`BediEditor-v1.9.3-mc1.26.51-ll26.51.9.zip`（6,162,924 B，SHA-256 `b06300d5731e7535a4ff483e181bd4dc0431e6079a57ceb49e022b27887d1f13`）。
+
 ## v1.9.2 — 2027-01-02（实体页性能 / SNBT 自动换行 / tag 区可调 / 空槽位与已用格数 / ench 追加附魔 / 3D 方块与缺失物品渲染图）
 
 - **实体页性能**：根因是 `normalizeId()` 每次线性扫物品 590 + 方块 1006 + 实体 143 条并逐条 `lowerCopy`；实体页每帧每行调用 `entityIcon()` / `entityZh()`，且 `iconNaturalSize()` 线性扫纹理缓存。改为一次性「小写→规范 ID」O(1) 映射 + SRV→尺寸 O(1) 缓存；`findZh` 大小写回退复用该映射。实测（26.60，12 实体）：`EntityInspector` 绘制 11.6 → 0.05 ms/帧，实体页 **69 → 138 FPS**。

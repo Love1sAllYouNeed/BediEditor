@@ -5,6 +5,7 @@
 #include "world/WorldData.h"
 
 #include <mc/client/renderer/block/BlockGraphics.h>
+#include <mc/client/world/level/biome/biome_color_sampling/TessellationPolicy.h>
 #include <mc/client/renderer/texture/TextureUVCoordinateSet.h>
 #include <mc/common/FacingID.h>
 #include <mc/deps/core/file/PathView.h>
@@ -38,6 +39,7 @@ namespace {
 #include "ItemIconAliases.inc"
 #include "EntityHeadImages.inc"
 #include "RenderImages.inc"
+#include "BlockAliases.inc"
 
 char const* findItemIconAlias(std::string const& shortName) {
     for (size_t i = 0; i < kItemIconAliasCount; ++i) {
@@ -374,16 +376,191 @@ void sampleBilinear(RgbaImage const& img, float u, float v, float& r, float& g, 
     a = mix(3);
 }
 
+bool usableTintColor(mce::Color const& c) {
+    return std::isfinite(c.r) && std::isfinite(c.g) && std::isfinite(c.b) && (c.r + c.g + c.b) > 0.03f;
+}
+
+mce::Color tintFromArgb(int argb) {
+    auto part = [argb](int shift) { return static_cast<float>((argb >> shift) & 0xFF) / 255.0f; };
+    return mce::Color(part(16), part(8), part(0), 1.0f);
+}
+
+// 取方块群系染色（草 / 树叶 / 水等）：优先当前世界玩家所在群系；不在世界或失败时用平原默认值。
+// 资源包常把草叶贴图做成灰度图，游戏内再乘染色；图标若直接显示灰度图就会发灰（1.26.60 用户反馈草方块材质不对的原因）。
+bool iconTintColor(Block const& block, mce::Color& out) {
+    TintMethod const tm = block.getBlockType().mTintMethod;
+    if (tm == TintMethod::None || tm == TintMethod::RedStoneWire || tm >= TintMethod::Size) return false;
+    try {
+        if (auto* src = currentRegion(); src && world().inWorld) {
+            BlockPos const pos(
+                static_cast<int>(std::floor(world().playerX)),
+                static_cast<int>(std::floor(world().playerY)),
+                static_cast<int>(std::floor(world().playerZ))
+            );
+            mce::Color t = BiomeColorSampling::getTessellationPolicy(tm).get(block, *src, pos, nullptr);
+            if (usableTintColor(t)) {
+                out = t;
+                return true;
+            }
+            int sample = 0;
+            auto const& biome = src->getBiome(pos);
+            switch (tm) {
+            case TintMethod::Grass: sample = BiomeColorSampling::getMapGrassColor(biome, pos); break;
+            case TintMethod::DefaultFoliage: sample = BiomeColorSampling::getMapDefaultFoliageColor(biome, pos); break;
+            case TintMethod::BirchFoliage: sample = BiomeColorSampling::getMapBirchFoliageColor(biome, pos); break;
+            case TintMethod::EvergreenFoliage: sample = BiomeColorSampling::getMapEvergreenFoliageColor(biome, pos); break;
+            case TintMethod::DryFoliage: sample = BiomeColorSampling::getMapDryFoliageColor(biome, pos); break;
+            case TintMethod::Water: sample = BiomeColorSampling::getWaterColor(biome, pos); break;
+            default: break;
+            }
+            if (sample != 0) {
+                t = tintFromArgb(sample);
+                if (usableTintColor(t)) {
+                    out = t;
+                    return true;
+                }
+            }
+        }
+    } catch (...) {
+    }
+    switch (tm) {
+    case TintMethod::Grass: out = mce::Color(0.57f, 0.74f, 0.35f, 1.0f); break;
+    case TintMethod::DefaultFoliage: out = mce::Color(0.36f, 0.68f, 0.21f, 1.0f); break;
+    case TintMethod::BirchFoliage: out = mce::Color(0.50f, 0.65f, 0.30f, 1.0f); break;
+    case TintMethod::EvergreenFoliage: out = mce::Color(0.38f, 0.60f, 0.25f, 1.0f); break;
+    case TintMethod::DryFoliage: out = mce::Color(0.45f, 0.40f, 0.20f, 1.0f); break;
+    case TintMethod::Water: out = mce::Color(0.20f, 0.40f, 0.80f, 1.0f); break;
+    case TintMethod::Stem: out = mce::Color(0.71f, 0.60f, 0.35f, 1.0f); break;
+    default: return false;
+    }
+    return true;
+}
+
+float opaqueRatio(RgbaImage const& img) {
+    if (!img.valid()) return 0.0f;
+    size_t n = 0;
+    for (size_t i = 3; i < img.px.size(); i += 4) {
+        if (img.px[i] > 128) ++n;
+    }
+    return static_cast<float>(n) / static_cast<float>(static_cast<size_t>(img.w) * img.h);
+}
+
+void tintImage(RgbaImage& img, mce::Color const& t) {
+    if (!img.valid()) return;
+    float const tr = std::clamp(t.r, 0.0f, 1.0f);
+    float const tg = std::clamp(t.g, 0.0f, 1.0f);
+    float const tb = std::clamp(t.b, 0.0f, 1.0f);
+    for (size_t i = 0; i + 3 < img.px.size(); i += 4) {
+        img.px[i]     = static_cast<unsigned char>(std::clamp(img.px[i] * tr, 0.0f, 255.0f));
+        img.px[i + 1] = static_cast<unsigned char>(std::clamp(img.px[i + 1] * tg, 0.0f, 255.0f));
+        img.px[i + 2] = static_cast<unsigned char>(std::clamp(img.px[i + 2] * tb, 0.0f, 255.0f));
+    }
+}
+
+// 把 overlay（如草方块侧面的草边 TGA，大部分像素透明）叠到 base（如泥土）上
+void compositeOver(RgbaImage& overlay, RgbaImage const& base) {
+    if (!overlay.valid() || !base.valid()) return;
+    for (int y = 0; y < overlay.h; ++y) {
+        for (int x = 0; x < overlay.w; ++x) {
+            size_t const oi = (static_cast<size_t>(y) * overlay.w + x) * 4;
+            int const bx = std::clamp(x * base.w / overlay.w, 0, base.w - 1);
+            int const by = std::clamp(y * base.h / overlay.h, 0, base.h - 1);
+            size_t const bi = (static_cast<size_t>(by) * base.w + bx) * 4;
+            float const a = overlay.px[oi + 3] / 255.0f;
+            if (a <= 0.0f) {
+                for (int c = 0; c < 4; ++c) overlay.px[oi + c] = base.px[bi + c];
+                continue;
+            }
+            for (int c = 0; c < 3; ++c) {
+                overlay.px[oi + c] = static_cast<unsigned char>(std::clamp(overlay.px[oi + c] * a + base.px[bi + c] * (1.0f - a), 0.0f, 255.0f));
+            }
+            overlay.px[oi + 3] = static_cast<unsigned char>(std::clamp(a * 255.0f + base.px[bi + 3] * (1.0f - a), 0.0f, 255.0f));
+        }
+    }
+}
+
+bool buildFlatIcon(RgbaImage const& src, std::vector<unsigned char>& out, int& ow, int& oh) {
+    if (!src.valid()) return false;
+    constexpr int kS = 64;
+    constexpr int kM = 4;
+    out.assign(static_cast<size_t>(kS) * kS * 4, 0);
+    float const scale = std::min(static_cast<float>(kS - 2 * kM) / static_cast<float>(src.w),
+                                 static_cast<float>(kS - 2 * kM) / static_cast<float>(src.h));
+    float const dw = src.w * scale;
+    float const dh = src.h * scale;
+    float const ox = (kS - dw) * 0.5f;
+    float const oy = (kS - dh) * 0.5f;
+    for (int y = 0; y < kS; ++y) {
+        for (int x = 0; x < kS; ++x) {
+            float const fx = (x + 0.5f - ox) / scale;
+            float const fy = (y + 0.5f - oy) / scale;
+            if (fx < 0.0f || fy < 0.0f || fx >= src.w || fy >= src.h) continue;
+            int const ix = static_cast<int>(fx);
+            int const iy = static_cast<int>(fy);
+            size_t const si = (static_cast<size_t>(iy) * src.w + ix) * 4;
+            size_t const di = (static_cast<size_t>(y) * kS + x) * 4;
+            for (int c = 0; c < 4; ++c) out[di + c] = src.px[si + c];
+        }
+    }
+    ow = kS;
+    oh = kS;
+    return true;
+}
+
 bool buildBlockIcon(Block const& block, std::vector<unsigned char>& out, int& ow, int& oh) {
-    RgbaImage top, left, right;
+    RgbaImage top, left, right, down;
     bool haveTop   = loadBlockFace(block, FacingID::Up, top);
     bool haveLeft  = loadBlockFace(block, FacingID::East, left);
     bool haveRight = loadBlockFace(block, FacingID::North, right);
+    loadBlockFace(block, FacingID::Down, down);
     if (!haveTop && !haveLeft && !haveRight) return false;
     if (!haveTop) top = left.valid() ? left : right;
     if (!haveLeft) left = haveTop ? top : right;
     if (!haveRight) right = haveTop ? top : left;
     if (!top.valid() || !left.valid() || !right.valid()) return false;
+
+    // ---- 群系染色 + 草方块侧面叠加 + 十字/平面植物图标 ----
+    // 1.26.60 的资源包把草 / 树叶等贴图做成灰度图，由游戏按群系乘色；图标必须同样染色。
+    // 草方块侧面可能是「草边 overlay（TGA，半透明）+ 泥土底」两层，需要先染色 overlay 再叠到泥土上。
+    mce::Color   tint(1.0f, 1.0f, 1.0f, 1.0f);
+    bool         hasTint   = iconTintColor(block, tint);
+    float const  covTop    = opaqueRatio(top);
+    float const  covLeft   = opaqueRatio(left);
+    float const  covRight  = opaqueRatio(right);
+    bool const   flatPlant = covTop > 0.0f && covTop < 0.55f && covLeft < 0.55f && covRight < 0.55f;
+    if (flatPlant) {
+        RgbaImage img = top;
+        if (hasTint) tintImage(img, tint);
+        return buildFlatIcon(img, out, ow, oh);
+    }
+    bool const isGrassBlock = block.getTypeName() == "minecraft:grass_block" || block.getTypeName() == "minecraft:grass";
+    if (hasTint) {
+        tintImage(top, tint);
+        auto prepSide = [&](RgbaImage& img) {
+            if (!img.valid()) return;
+            float const cov = opaqueRatio(img);
+            if (isGrassBlock) {
+                if (cov < 0.55f && down.valid()) {
+                    // 草边 overlay：染色后叠到泥土底（泥土不染色）
+                    tintImage(img, tint);
+                    compositeOver(img, down);
+                }
+                // 草方块的不透明侧面（预着色贴图）保持原色，避免把泥土染绿
+            } else {
+                // 树叶 / 水等整体染色
+                tintImage(img, tint);
+            }
+        };
+        prepSide(left);
+        prepSide(right);
+    } else if (isGrassBlock) {
+        auto prepSide = [&](RgbaImage& img) {
+            if (!img.valid()) return;
+            if (opaqueRatio(img) < 0.55f && down.valid()) compositeOver(img, down);
+        };
+        prepSide(left);
+        prepSide(right);
+    }
 
     // 64×64 等距方块：顶面菱形 + 左/右侧面
     // 真等轴测方块：高 60（顶面菱形高 30 + 侧面高 30）、宽 52（宽高比 0.867，与等轴测投影一致），
@@ -513,6 +690,12 @@ std::unordered_map<std::string, std::string> const& lowerIdMap() {
         m.reserve(2048);
         for (auto const* table : {&itemIds(), &blockIds(), &entityIds()}) {
             for (auto const& e : *table) m.emplace(lowerCopy(e.id), e.id);
+        }
+        // 旧版/别名方块 ID → 1.26.60 规范 ID（如 grass → grass_block、tallgrass → short_grass、leaves → oak_leaves）
+        for (size_t i = 0; i < kBlockAliasCount; ++i) {
+            if (!kBlockAliases[i].from || !kBlockAliases[i].to) continue;
+            // 旧方块 ID 覆盖同名旧物品表条目（如 leaves 属于旧物品表，但 1.26.60 应归一到 oak_leaves）
+            m[lowerCopy(kBlockAliases[i].from)] = kBlockAliases[i].to;
         }
         return m;
     }();

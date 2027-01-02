@@ -928,14 +928,15 @@ void draw(std::function<void(char const*)> pushUndo, std::function<void()> markD
         float const gridY     = row1Y;
         float const fieldsX   = wide ? (left + gridW + fieldGap) : left;
         float const fieldsY   = wide ? row1Y : (row1Y + gridH + 8.0f);
-        float const tagLabelH = frameH + ImGui::GetTextLineHeight() * 2.0f + 10.0f; // 三行提示：标签词行 + 元数据/损坏值说明 + Ctrl 快捷添加提示
+        // tag 区标题仅保留一行（display / ench / Unbreakable / Damage 可悬停看说明）；其余提示收进悬停 / (?) 浮层
+        float const tagLabelH = frameH + 8.0f;
         float const tagLabelY = wide ? (row1Y + std::max(gridH, fieldsH) + 10.0f) : (row1Y + gridH + 8.0f + fieldsH + 10.0f);
-        float const splitterH = 14.0f; // tag 编辑区高度拖拽分隔条
-        float const tagY      = tagLabelY + tagLabelH + splitterH;
+        float const splitterH = 14.0f; // tag 编辑区下沿的高度拖拽分隔条
+        float const tagY      = tagLabelY + tagLabelH;
         float const tagH      = std::clamp(g.tagHeight, UiTheme::kMinInvTagHeight, UiTheme::kMaxInvTagHeight);
 
-        // 占位：撑开正文滚动区域
-        float const reserveH = (tagY - top) + tagH + pad;
+        // 占位：撑开正文滚动区域（含底部拖拽条）
+        float const reserveH = (tagY - top) + tagH + splitterH + pad;
         ImGui::SetCursorPos(ImVec2(left, top));
         ImVec2 const gridOriginScreen = ImGui::GetCursorScreenPos(); // (left,top) 对应的屏幕坐标（含滚动偏移）
         ImGui::Dummy(ImVec2(contentW, std::max(1.0f, reserveH)));
@@ -1029,7 +1030,7 @@ void draw(std::function<void(char const*)> pushUndo, std::function<void()> markD
                 ImGui::Spacing();
                 ImGui::TextUnformatted("添加物品");
                 ImGui::SetNextItemWidth(-FLT_MIN);
-                bool const idChanged = ui::InputTextWithHint("##invAddId", "输入物品 ID 或中文名搜索…", g.addIdBuf, sizeof(g.addIdBuf));
+                bool const idChanged = ui::InputTextWithHint("##invAddId", "输入 ID / 拼音首字母 / 简称搜索…", g.addIdBuf, sizeof(g.addIdBuf));
                 suggest::Result const sr = suggest::draw("inv.add.id", g.addIdBuf, sizeof(g.addIdBuf), suggest::Kind::Item);
                 if (sr.applied || idChanged) {
                     if (g.statusError) {
@@ -1049,13 +1050,13 @@ void draw(std::function<void(char const*)> pushUndo, std::function<void()> markD
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
                     hints::tooltip(
                         "把输入 / 选中的物品 ID 添加到当前空槽位（默认数量 1、元数据 0），添加前会自动记录撤销快照。\n"
-                        "输入框为空时会显示常用物品；↑↓ 选择、Tab 确认、Enter 或鼠标点击候选可套用。\n"
+                        "搜索：ID 子串 / 拼音首字母（如 cfk → 草方块）/ 全拼（caofangkuai）/ 旧 ID 与简称重定向（如 grass → grass_block、tallgrass → short_grass、shitou → stone）。\n"
+                        "输入框为空时会显示常用物品；上下键选择、Tab 确认、Enter 或鼠标点击候选可套用，再点「添加到槽位」。\n"
                         "也可直接输入任意 ID（含模组 / 自定义物品），不必来自列表。"
                     );
                 }
                 if (doAdd) addItemToSelectedSlot(pushUndo, markDirty);
-                hints::descLine("提示：输入 ID 或中文名搜索；按 Tab / 点击候选套用后点「添加到槽位」。");
-                // 数量 / 元数据的范围与说明在标签悬停提示中（此处不占额外行，窄面板更宽松）
+                // 搜索用法与数量 / 元数据范围说明都在悬停提示里（不占额外行）
             } else {
                 // ---------------- 有物品：字段编辑 ----------------
                 ImGui::Spacing();
@@ -1086,9 +1087,6 @@ void draw(std::function<void(char const*)> pushUndo, std::function<void()> markD
                     ImGui::SetNextItemWidth(-FLT_MIN);
                     ui::InputInt("##invDamage", &g.damage, 1, 100);
                     if (ImGui::IsItemHovered()) hints::tooltip(kMetaTip);
-                }
-                if (g.tagNonCompound) {
-                    ui::TextColored(th.warnText(), "注意：原有 tag 不是 Compound；仅编辑 tag 后才替换。");
                 }
 
                 bool const dirty = workingDirtyNow();
@@ -1129,20 +1127,19 @@ void draw(std::function<void(char const*)> pushUndo, std::function<void()> markD
         ImGui::EndChild();
         ImGui::PopID();
 
-        // ---- tag 编辑区（整行宽；内嵌 NbtTreeView） ----
+        // ---- tag 编辑区标题（整行宽；内嵌 NbtTreeView） ----
         ImGui::SetCursorPos(ImVec2(left, tagLabelY));
         {
             // 提示词 display / ench / Unbreakable / Damage：各自独立悬停 tooltip + 动画加粗/下划线；
             // 按住 Ctrl 双击左键把对应标签快速添加到 tag 根（已存在则不覆盖）。
-            ImVec2 const scr0 = ImGui::GetCursorScreenPos(); // (X0, tagLabelY) 对应的屏幕坐标（DrawList 必须用屏幕坐标）
+            // 其余说明（Damage 元数据区别、Ctrl 快捷添加、空槽位、tag 非 Compound 等）都收进悬停提示 / (?) 浮层，避免界面堆字。
+            ImVec2 const scr0 = ImGui::GetCursorScreenPos();
             ImDrawList* dl     = ImGui::GetWindowDrawList();
             ImFont*     font   = ImGui::GetFont();
             float const fs     = ImGui::GetFontSize();
             float const lh     = ImGui::GetTextLineHeight();
             float const X0     = scr0.x;
             float const y1     = scr0.y + (frameH - lh) * 0.5f;
-            float const y2     = scr0.y + frameH + 4.0f;
-            float const y3     = y2 + lh + 2.0f;
             ImU32 const colText   = ImGui::GetColorU32(ImGuiCol_Text);
             ImU32 const colMuted  = ImGui::GetColorU32(th.mutedText());
             ImVec4 const mutedCol = th.mutedText();
@@ -1157,7 +1154,7 @@ void draw(std::function<void(char const*)> pushUndo, std::function<void()> markD
                 {"display",
                  "display（显示属性）\n物品的显示数据：Name 显示名称、Lore 描述文本、附魔光效等。\nCtrl + 双击左键：在 tag 根快速添加 display（空 Compound；已存在则不覆盖）。"},
                 {"ench",
-                 "ench（附魔列表）\n物品附魔条目列表（List<Compound>，每条含 id 魔咒ID、lvl 等级，均为 Short）。\nCtrl + 双击左键：若 ench 不存在则创建并加入 1 条附魔条目（默认 id=0 保护 / lvl=1）；若已存在则向 ench 内再追加 1 条（不覆盖原条目），可在下方树中修改 id/lvl。"},
+                 "ench（附魔列表）\n物品附魔条目列表（List<Compound>，每条含 id 魔咒ID、lvl 等级，均为 Short）。\n编辑 id 时会像编辑物品 Name 一样弹出魔咒列表（参照 Wiki；可按 ID / 拼音首字母 / 全拼 / 标识符筛选，上下键选择、Tab/Enter 确认）。\nCtrl + 双击左键：若 ench 不存在则创建并加入 1 条附魔条目（默认 id=0 保护 / lvl=1）；若已存在则向 ench 内再追加 1 条（不覆盖原条目）。"},
                 {"Unbreakable",
                  "Unbreakable（不可破坏）\nByte 标签；为 1 时物品不会消耗耐久度。\nCtrl + 双击左键：在 tag 根快速添加 Unbreakable = 1。"},
                 {"Damage",
@@ -1167,42 +1164,38 @@ void draw(std::function<void(char const*)> pushUndo, std::function<void()> markD
                 "物品的附加 NBT 数据（tag）：显示名称 / 描述、附魔、耐久、自定义模型等。\n"
                 "悬停带下划线的词可看说明；按住 Ctrl 双击左键可快速把 display / Unbreakable / Damage 添加到 tag 根（已存在则不覆盖）；\n"
                 "Ctrl + 双击 ench 会创建 ench 或向其中追加 1 条附魔条目（Compound，含 id=0 保护 / lvl=1 两个 Short 标签）。\n"
+                "编辑附魔 id 时弹出魔咒列表（参照 Wiki；支持数字 / 拼音首字母 / 全拼 / 标识符筛选）。\n"
                 "使用现有 NBT 树编辑：搜索、中文注解、行内编辑、右键菜单（添加子标签 / 复制粘贴 / 删除等）、数值框滚轮均可用；\n"
                 "Ctrl+Z 等全局快捷键在弹窗内可能不生效，请用工具栏撤销 / 重做或右键菜单。\n"
                 "修改后点「应用修改」或切换槽位 / 关闭时自动写回；tag 为空则删除 tag 字段。\n"
-                "提示：物品栏的 Damage 是元数据（数据值），不是损坏值；损坏值在 tag 内的 Damage（Int，0 = 全新）。";
+                "提示：物品栏的 Damage 是元数据（数据值），不是损坏值；损坏值在 tag 内的 Damage（Int，0 = 全新）。\n"
+                "空槽位没有可编辑的 tag；tag 编辑区高度可拖动下沿分隔条调整（120–600 px，双击恢复 260）。";
 
             char const* const kPrefix1 = "物品 tag（附加数据）：";
-            char const* const kSuffix1 = "等；在下方树中编辑";
+            char const* const kSuffix1 = "等；悬停看说明，Ctrl+双击快速添加";
             char const* const kSep     = " / ";
-            char const* const kPrefix2 = "提示：Damage 是元数据，不是损坏值；损坏值在 tag 内的 ";
-            char const* const kSuffix2 = "（Int，0 = 全新）。";
-            char const* const kLine3   = "Ctrl + 双击：ench 追加附魔条目（id/lvl），其余添加 tag（已存在不覆盖）；悬停可看说明。";
             float const pre1W  = ImGui::CalcTextSize(kPrefix1).x;
             float const suf1W  = ImGui::CalcTextSize(kSuffix1).x;
             float const sepW   = ImGui::CalcTextSize(kSep).x;
-            float const pre2W  = ImGui::CalcTextSize(kPrefix2).x;
-            float const suf2W  = ImGui::CalcTextSize(kSuffix2).x;
             float const helpW  = ImGui::CalcTextSize("(?)").x;
+            float const warnW  = ImGui::CalcTextSize("(!)").x;
 
-            // 预排布：先计算四个词与 (?) 的矩形，再做悬停/动画/绘制
             ImVec2      wmin[4], wmax[4];
             float       wx[4] = {0, 0, 0, 0};
             float       wy[4] = {0, 0, 0, 0};
             float       x1 = X0 + pre1W + 2.0f;
-            for (int i = 0; i < 3; ++i) {
+            for (int i = 0; i < 4; ++i) {
                 float const w = ImGui::CalcTextSize(words[i].text).x;
                 wx[i] = x1; wy[i] = y1;
                 wmin[i] = ImVec2(x1, y1); wmax[i] = ImVec2(x1 + w, y1 + lh);
                 x1 += w + 6.0f;
-                if (i < 2) x1 += sepW;
+                if (i < 3) x1 += sepW;
             }
             float const suffix1X = x1 + 2.0f;
             float const helpX    = suffix1X + suf1W + 8.0f;
-            wmin[3] = ImVec2(X0 + pre2W, y2);
-            wmax[3] = ImVec2(wmin[3].x + ImGui::CalcTextSize(words[3].text).x, y2 + lh);
-            wx[3]   = wmin[3].x; wy[3] = y2;
             ImVec2 const helpMin(helpX, y1), helpMax(helpX + helpW, y1 + lh);
+            float const  warnX = helpX + helpW + 8.0f;
+            ImVec2 const warnMin(warnX, y1), warnMax(warnX + warnW, y1 + lh);
 
             ImVec2 const mouse      = ImGui::GetIO().MousePos;
             bool const   winHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
@@ -1217,6 +1210,7 @@ void draw(std::function<void(char const*)> pushUndo, std::function<void()> markD
                 }
             }
             bool const helpHovered = winHovered && inRect(helpMin, helpMax);
+            bool const warnHovered = g.tagNonCompound && winHovered && inRect(warnMin, warnMax);
             ImGuiIO& io = ImGui::GetIO();
             if (hoveredWord >= 0 && io.KeyCtrl && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
                 bool const added = g.tagTree.quickAddTag(words[hoveredWord].text);
@@ -1252,7 +1246,6 @@ void draw(std::function<void(char const*)> pushUndo, std::function<void()> markD
                 }
                 dl->AddText(font, fs, ImVec2(x, y), c, words[i].text);
                 if (e > 0.02f) {
-                    // 加粗动画：随悬停进度平滑叠加偏移笔画
                     dl->AddText(font, fs, ImVec2(x + 0.85f * e, y), c, words[i].text);
                     dl->AddText(font, fs, ImVec2(x, y + 0.35f * e), c, words[i].text);
                 }
@@ -1260,32 +1253,43 @@ void draw(std::function<void(char const*)> pushUndo, std::function<void()> markD
                 dl->AddLine(ImVec2(x, y + lh + 1.5f), ImVec2(x + w, y + lh + 1.5f), ul, 1.2f + 0.7f * e);
             };
 
-            // 第一行
             dl->AddText(font, fs, ImVec2(X0, y1), colText, kPrefix1);
-            for (int i = 0; i < 3; ++i) {
+            for (int i = 0; i < 4; ++i) {
                 drawWordAt(i);
-                if (i < 2) dl->AddText(font, fs, ImVec2(wmax[i].x + 6.0f, y1), colSep, kSep);
+                if (i < 3) dl->AddText(font, fs, ImVec2(wmax[i].x + 6.0f, y1), colSep, kSep);
             }
             dl->AddText(font, fs, ImVec2(suffix1X, y1), colMuted, kSuffix1);
             if (helpHovered) {
                 dl->AddRectFilled(ImVec2(helpMin.x - 3.0f, helpMin.y - 1.0f), ImVec2(helpMax.x + 3.0f, helpMax.y + 2.0f), th.accentU32(0.16f), 3.0f);
             }
             dl->AddText(font, fs, ImVec2(helpX, y1), helpHovered ? colAccent : colMuted, "(?)");
+            if (g.tagNonCompound) {
+                ImU32 const wc = ImGui::ColorConvertFloat4ToU32(th.warnText());
+                if (warnHovered) {
+                    dl->AddRectFilled(ImVec2(warnMin.x - 3.0f, warnMin.y - 1.0f), ImVec2(warnMax.x + 3.0f, warnMax.y + 2.0f), ImGui::ColorConvertFloat4ToU32(ImVec4(th.warnText().x, th.warnText().y, th.warnText().z, 0.16f)), 3.0f);
+                }
+                dl->AddText(font, fs, ImVec2(warnX, y1), wc, "(!)");
+            }
 
-            // 第二行
-            dl->AddText(font, fs, ImVec2(X0, y2), colMuted, kPrefix2);
-            drawWordAt(3);
-            dl->AddText(font, fs, ImVec2(wmax[3].x + 2.0f, y2), colMuted, kSuffix2);
-            // 第三行
-            dl->AddText(font, fs, ImVec2(X0, y3), colMuted, kLine3);
-
-            // 悬停提示：每个词独立 tooltip；其余区域 / (?) 显示完整说明
+            // 悬停提示：每个词独立 tooltip；(!) 显示 tag 非 Compound 警告；其余区域 / (?) 显示完整说明
             if (hoveredWord >= 0) hints::tooltip(words[hoveredWord].tip);
+            else if (warnHovered) hints::tooltip("该物品原有 tag 不是 Compound；此处以空 tag 载入，只有编辑并应用后才会替换为 Compound。");
             else if (helpHovered) hints::tooltip(kFullHint);
         }
-        // ---- tag 编辑区高度拖拽分隔条（上/下拖动调整；双击恢复 260；写入 ui.json invTagHeight）----
+        ImGui::SetCursorPos(ImVec2(left, tagY));
+        ImGui::BeginChild("##invTagTree", ImVec2(contentW, tagH), ImGuiChildFlags_Borders, ImGuiWindowFlags_None);
         {
-            ImGui::SetCursorPos(ImVec2(left, tagLabelY + tagLabelH));
+            if (g.workingIndex < 0) {
+                ImGui::TextDisabled("（空槽位：添加物品后可编辑 tag）");
+            } else {
+                g.tagTree.draw();
+            }
+        }
+        ImGui::EndChild();
+
+        // ---- tag 编辑区下沿拖拽分隔条（拖动调整高度；双击恢复 260；写入 ui.json invTagHeight）----
+        {
+            ImGui::SetCursorPos(ImVec2(left, tagY + tagH));
             ImGui::InvisibleButton("##invTagSplitter", ImVec2(contentW, splitterH));
             bool const hovered = ImGui::IsItemHovered();
             bool const active  = ImGui::IsItemActive();
@@ -1321,27 +1325,9 @@ void draw(std::function<void(char const*)> pushUndo, std::function<void()> markD
             dlS->AddRectFilled(ImVec2(cx - halfW * 0.55f, cy - 5.5f), ImVec2(cx + halfW * 0.55f, cy - 3.5f), col, 1.0f);
             dlS->AddRectFilled(ImVec2(cx - halfW * 0.55f, cy + 3.5f), ImVec2(cx + halfW * 0.55f, cy + 5.5f), col, 1.0f);
             if (hovered && !active) {
-                hints::tooltip("上/下拖动调整 tag 编辑区高度（120–600 px）；双击恢复默认 260；高度保存到 ui.json 的 invTagHeight。");
+                hints::tooltip("拖动调整 tag 编辑区高度（下沿；120–600 px）；双击恢复默认 260；高度保存到 ui.json 的 invTagHeight。");
             }
         }
-        ImGui::SetCursorPos(ImVec2(left, tagY));
-        ImGui::BeginChild("##invTagTree", ImVec2(contentW, tagH), ImGuiChildFlags_Borders, ImGuiWindowFlags_None);
-        {
-            if (g.workingIndex < 0) {
-                ImGui::TextDisabled("选中物品或添加物品后，可在此编辑其 tag 附加数据（display / ench / Unbreakable 等）。");
-                ImGui::TextDisabled("空槽位没有可编辑的 tag。");
-            } else {
-                if (g.tagNonCompound) {
-                    ImGui::PushStyleColor(ImGuiCol_Text, th.warnText());
-                    ImGui::PushTextWrapPos(0.0f);
-                    ImGui::TextUnformatted("注意：该物品原有 tag 不是 Compound；此处以空 tag 载入，只有编辑并应用后才会替换为 Compound。");
-                    ImGui::PopTextWrapPos();
-                    ImGui::PopStyleColor();
-                }
-                g.tagTree.draw();
-            }
-        }
-        ImGui::EndChild();
 
         // ---- 网格（最后绘制：此前的字段 / tag 输入框已先行处理本帧点击，避免“点格子时输入框仍激活”的丢点击问题） ----
         SlotMap gridMap = buildSlotMap(*g.list, g.slotCount);

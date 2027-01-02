@@ -24,8 +24,8 @@ Minecraft Bedrock **LeviLamina Client** 游戏内世界编辑器（原生 C++20 
 
 | 分支 | lip 变体 | Minecraft | LeviLamina Client | 发布包（Releases） |
 |---|---|---|---|---|
-| `main`（本分支） | `""`（默认）、`26_60` | 1.26.60.x | 26.60.x（≥26.60.8） | `BediEditor-v1.9.2-mc1.26.60-ll26.60.x.zip` |
-| [`mc-1.26.51`](https://github.com/Love1sAllYouNeed/BediEditor/tree/mc-1.26.51) | `26_51` | 1.26.51.x | 26.51.9 | `BediEditor-v1.9.2-mc1.26.51-ll26.51.9.zip` |
+| `main`（本分支） | `""`（默认）、`26_60` | 1.26.60.x | 26.60.x（≥26.60.8） | `BediEditor-v1.9.3-mc1.26.60-ll26.60.x.zip` |
+| [`mc-1.26.51`](https://github.com/Love1sAllYouNeed/BediEditor/tree/mc-1.26.51) | `26_51` | 1.26.51.x | 26.51.9 | `BediEditor-v1.9.3-mc1.26.51-ll26.51.9.zip` |
 
 - 两个分支的源码只差 2 个文件（客户端钩子入口、`BlockType::mMaterial` 兼容）；工程、构建命令与文档结构完全相同。
 - 两个构建共用同一个版本标签（如 `v1.8.1`，两个 zip 在同一个 Release 中）；26.51 的差异说明、离线数据核对与实机验证清单见 [`mc-1.26.51` 分支的 `docs/PORTING-26.51.md`](https://github.com/Love1sAllYouNeed/BediEditor/blob/mc-1.26.51/docs/PORTING-26.51.md)。
@@ -59,7 +59,7 @@ lip install github.com/Love1sAllYouNeed/BediEditor#26_51      # 变体 26_51：1
 - 变体：`""`（默认）与 `26_60` = 1.26.60 / LL `>=26.60.8 <26.61.0`；`26_51` = 1.26.51 / LL `26.51.*`（依赖 `LeviLamina#client`）；
 - 资产为各 Release 里的同名 zip（`type = "zip"`，`place` 到 `mods/BediEditor/`）；`[info] tags = ["utility", "management"]`，图标 `logo.png`；
 - 收录：已通过 PR #179 收录；PR #180 把 [`repos.txt`](https://github.com/LiteLDev/liteldev.github.io/blob/main/content/mods/repos.txt) 行更新为 `Love1sAllYouNeed/BediEditor`。
-  **包 ID 迁移与历史版本归档已生效（2026-12-25，无需再提 PR）**：新 ID（`github.com/Love1sAllYouNeed/BediEditor`）是唯一正式条目，**1.0.1–1.8.1 中除已撤回的 v1.5.2 外统一列在新页**（v1.5.3 有已知问题，建议用 v1.9.2）（1.0.1–1.4.0 旧标签已改到新 ID 并重新打 tag）；旧 ID 页不再保留（旧地址链接失效）。Launcher 搜索/资源页显示新 ID 的完整版本列表。
+  **包 ID 迁移与历史版本归档已生效（2026-12-25，无需再提 PR）**：新 ID（`github.com/Love1sAllYouNeed/BediEditor`）是唯一正式条目，**1.0.1–1.8.1 中除已撤回的 v1.5.2 外统一列在新页**（v1.5.3 有已知问题，建议用 v1.9.3）（1.0.1–1.4.0 旧标签已改到新 ID 并重新打 tag）；旧 ID 页不再保留（旧地址链接失效）。Launcher 搜索/资源页显示新 ID 的完整版本列表。
 
 ## 功能一览
 
@@ -91,7 +91,8 @@ lip install github.com/Love1sAllYouNeed/BediEditor#26_51      # 变体 26_51：1
 - **结构**：选区（X/Z + Y 范围）导出 / 导入 `.mcstructure`（方块调色板与状态、方块实体、实体）。
 - **方块信息 / 实体 / 玩家**：NBT 树形编辑（搜索、十六进制、行内编辑、右键多选菜单、片段、SNBT 文本、`Ctrl+Z` 撤销 / `Ctrl+Y` 重做 / `Ctrl+C` 复制 / `Ctrl+X` 剪切 / `Ctrl+V` 粘贴 / `Delete` 删除；粘贴到 List 追加元素、粘贴到 Compound 按同名 key 覆盖；行内输入框宽度按字号/数值自适应，数值步进为自绘 -/+ 按钮不挤占输入框）；
   每个 NBT 编辑界面顶部提示「建议在每次编辑前重新读取一次」。**数值编辑**：先鼠标点击数字输入框进入编辑（框内有焦点），再滚轮直接加减（Shift 加速：整数 ±10、浮点 ±1、十六进制 ±0x10）；仅悬停不会改值（列表照常滚动，避免误改其它数值）；退出编辑（点其它位置 / Enter / Esc）后恢复普通滚动；行内 `-`/`+` 支持长按连续加减、越按越快（0.35s 后连发，间隔 0.11s→0.025s，步长 1→2→3→5→10；一次长按只记一步撤销）。**标签旁显示中文注解**（参考 Minecraft Wiki《基岩版存档格式》的实体 / 方块实体 / 物品格式：Pos 坐标、Motion 速度、Inventory 物品栏、abilities 玩家能力、ActiveEffects 状态效果、Attributes 属性等），悬停注解看详细说明；工具栏「中文注解」可开关。
-- **v1.9.2 新增 / 修复**：实体页性能（O(1) ID / 图标查询）、SNBT 自动换行、tag 编辑区可拖拽高度 / 弹窗随字号缩放、空槽位与已用格数修正、ench 快速添加（追加 id/lvl 的 Compound）、3D 方块与缺失物品 Wiki 渲染图、等轴测 52×60——详见下节「v1.9.2 新增 / 修复」。
+- **v1.9.3 新增 / 修复**：方块实体 SNBT 自动换行、搜索改拼音首字母/全拼+重定向（去中文子串）、1.26.60 方块表 1507 条+36 旧别名、草方块/灰度贴图染色与草侧叠加、分隔条移到下沿、提示收纳到悬停、写入/重新读取按钮主题色、魔咒 id 列表（Wiki 0–41）——详见下节「v1.9.3 新增 / 修复」。
+- **v1.9.2 新增 / 修复**：实体页性能（O(1) ID / 图标查询）、SNBT 自动换行、tag 编辑区可拖拽高度 / 弹窗随字号缩放、空槽位与已用格数修正、ench 快速添加（追加 id/lvl 的 Compound）、3D 方块与缺失物品 Wiki 渲染图、等轴测 52×60。
 - **v1.9.1 新增 / 修复**：物品栏方块图标比例、空槽位 ∅、Damage 元数据语义、tag 提示词悬停与 Ctrl+双击快速添加、实体头像、羊肉 / 铁砧等物品图标、默认鼠标光标大小。
 - **v1.9.0 新增**：根标签导出 / 导入、物品栏 / 末影箱快捷编辑、ID 自动补全（图标 + 中文名）、实体 / 方块外观与中文名、界面平滑滚动、地图光标大小 + 预览、窄页按钮自动换行、关闭淡出。
 - **设置 / 主题美化**：「设置」页可调 **深色 / 浅色模式**（切换约 0.25s 平滑渐变）、**主题颜色**（8 个预设 + 自定义取色，切换同样渐变）、
@@ -112,6 +113,43 @@ lip install github.com/Love1sAllYouNeed/BediEditor#26_51      # 变体 26_51：1
   页签滑动让位、拖动幽灵、窗口淡入与收进页签等动画（受界面动画「导航/页签滑动」与「页面/窗口淡入」开关控制）；独立窗口始终显示在主窗口之上；
   **重置导航栏布局**（设置 → 顶部导航栏）：恢复原始顺序、合并全部独立窗口、回到地图页并清除保存的布局；胶囊导航按住按钮轻微放大（受「导航胶囊滑动 / 页签滑动」控制）。
 - **输入法**：编辑器打开时临时关闭 IME，避免中文输入法吞键。
+
+## v1.9.3 新增 / 修复（2027-01-02 晚）
+
+本版修复 2027-01-02 傍晚反馈（26.60 主线与 26.51 兼容版同发）。
+
+- **方块实体 SNBT 自动换行**：方块信息页的方块实体「SNBT 文本」改用与玩家/实体页相同的 `SnbtEditor`：按窗口宽度在安全位置断行、编辑期不重排、写入时去掉字符串外换行（字符串内保留）。读取/写入按钮同步改主题色。
+- **搜索改为拼音首字母 / 全拼 + 重定向**（游戏内无输入法，取消中文名子串搜索）：
+  - 首字母：`cfk` → 草方块；全拼：`caofangkuai` → 草方块；`shitou` → 石头；`sharp`（魔咒）→ 锋利；
+  - 旧 ID / 旧中文名 / 常用简称重定向：`grass`→`grass_block`、`tallgrass`→`short_grass`、`leaves`→`oak_leaves`、`yellow_flower`→`dandelion`、`red_flower`→`poppy`、`shitou`→`stone`、`yuanshi`→`cobblestone`、`shuye`→`oak_leaves`、`cao`→`grass_block` 等 2300+ 条；
+  - 精确 ID 优先：`stone` → `minecraft:stone` 排在 `stone_axe` 前；`grass_block` / `oak_leaves` 等直接输入优先；
+  - 失焦自动套用：输入 `cfk` 后不按 Tab、直接点「添加到槽位」→ 自动套用 `minecraft:grass_block` 再加入（不再加入字面量 `cfk`）；点击候选 / Enter / Tab / 失焦均可套用；Esc 恢复原文时不套用。
+- **1.26.60 方块 ID 表更新（1507 条）**：旧表 1006 条缺少 1.26.60 新 ID（`grass_block`、`stone`、`oak_leaves`、`short_grass`、`tall_grass`、`dandelion`、`poppy`、`oak_planks`、`stone_bricks` 等）。新表来自 Minecraft Wiki「Bedrock Edition data values/Blocks2」（2027-01-02 抓取）+ 原版 `zh_CN.lang` / `en_US.lang`；并生成 36 条旧方块别名（`grass`、`tallgrass`、`leaves`、`leaves2`、`log`、`planks`、`wool`、`carpet`、`yellow_flower`、`red_flower`、`stone_slab` 等）用于中文名 / 图标 / 搜索重定向。修复草方块显示「未知物品 / 缺少中文名」。
+- **草方块与 TGA / 染色贴图图标**：
+  - 实测资源包把草 / 树叶 / 水等贴图做成**灰度图**，由游戏按群系乘色；图标此前直接显示灰度图，故发灰/发黑。现在 `buildBlockIcon` 按 `BlockType::mTintMethod` 取**当前群系染色**（优先 `BiomeColorSampling` 的 tessellation / map 采样；不在世界时用平原默认值）：草 `(0.57,0.74,0.35)`、树叶 `(0.36,0.68,0.21)` 等；
+  - 草方块侧面识别为 **grass_side overlay**（本资源包为灰度半透明 TGA，仅 17.6% 不透明）：先染色再叠到 `dirt` 底的侧面；顶面 grass_top 染色；结果草方块图标为绿顶 + 泥土侧 + 草边；
+  - 十字/平面植物（矮草丛、高草丛、花、树苗、火把、锁链等）改为**平面图标**（不再硬合成方块）；树叶为染色后带镂空的立方体；
+  - TGA 解码链本身正常：独立用 stb 验证 `grass_side.tga` / `leaves_oak.tga`（16×16、32bpp）可解码；此前问题为缺染色 + 旧表无 `grass_block`（部分走扁平回退）。
+- **tag 编辑区下沿分隔条**：拖拽手柄从 tag 标题下移到 tag 树**下沿**；拖动改高度（120–600 px），双击恢复 260，保存 `ui.json invTagHeight`。
+- **物品栏 / 末影箱文字提示收纳**：tag 标题从 3 行压缩为 1 行（`display / ench / Unbreakable / Damage` 悬停看说明 + `(?)` 完整说明）；移除「提示：Damage 是元数据…」「Ctrl+双击…」「输入物品 ID 或中文名搜索…」等内联文字，全部并入悬停说明 / placeholder / 按钮 tooltip；空槽位 tag 区仅一行短提示；空槽位 / tag 非 Compound 提示改为标题栏 `(!)` 悬停提示。
+- **写入 / 重新读取按钮主题色**：玩家页、实体页、方块实体页的树形页与 SNBT 页共 12 个按钮统一用 `UiTheme::pushAccentButton()`（主题色底 + accentText）。
+- **魔咒 id 列表（参照 Wiki）**：新增 `src/ui/EnchantIds.inc`（基岩版魔咒 0–41，来自中文 Wiki「基岩版数据值 → 魔咒ID」，含风爆 38 / 致密 39 / 破甲 40 / 突进 41）与 `EnchantSuggest` 浮层：
+  - NBT 树中 `ench` / `StoredEnchantments` / `Enchantments` 列表元素内的 `id`（Short/Int）改为文本输入 + 魔咒列表浮层；当前值高亮；
+  - 可按数字 ID / 拼音首字母 / 全拼 / 标识符筛选：`sharp` → `#9 锋利`、`bh` → `#0 保护`、`loot` → `#14 抢夺`、`39` → `#39 致密`；
+  - 上下键选择、Tab / Enter 确认、点击应用、失焦自动套用；写入 Short/Int 并入撤销栈；Esc 不套用；
+  - 悬停 ench 词与 `(?)` 说明中提及魔咒列表；列表底部操作提示不再用缺字形的 ↑↓（改「上下键」）。
+
+### v1.9.3 验证与已知限制
+
+- 实机（26.60 `BediT87` = 19:12 `testFOR` 副本）：槽位 6 `minecraft:grass_block` 头部图标为绿顶 + 泥土侧 + 绿边（材质正确），中文名「草方块」；新添加的 `grass_block`（槽 9）网格图标同样正确；平铺的 `oak_leaves` / `short_grass` / `dandelion` 候选图标已染色/平面化。
+- 搜索：`cfk` → 草方块（grass_block）；`tallgrass` → 矮草丛（short_grass）；`shitou` → 石头（stone）；`grass` → grass_block 首位（其后 grass_path / short_grass / tall_grass / seagrass）；`stone` → `minecraft:stone` 首位（后接 stone_axe / stone_hoe / stone_pickaxe…）；`cfk` 后直接点「添加到槽位」→ 自动加入 `minecraft:grass_block`（已用 9 格）。
+- 魔咒：魔咒列表显示 42 条（#0 保护 … #8 水下速掘）；`sharp` → `#9 锋利`，Enter 应用后 id 由 0 → 9；`loot` → `#14 抢夺`，鼠标点击后 id → 14；中途曾因 InputText 当帧锁定 Enter（IsKeyPressed 当帧为 false）导致不应用，已改为「Enter/Tab/失焦自动套用 + 原始按键兜底」并复测通过。
+- 分隔条：下沿拖动 357 → 433（`ui.json invTagHeight=433`）；**双击恢复 260 未复测**（拖动后弹窗滚动，双击坐标未命中手柄）；代码路径与拖动共用 hover 判定。
+- 方块实体 SNBT：已接入 `SnbtEditor`（与玩家/实体页同路径），**未单独在方块实体上实机验证**（测试副本附近无方便选中的方块实体；玩家页 SNBT 自动换行/写入在 v1.9.2 已验证）。
+- 26.51：仅构建验证（同源 + `PlayerHook.h` / `MapView.cpp` 适配）。
+- 未逐项：`leaves` 旧物品行移除后候选顺序（重建后未再点选；重定向与去重逻辑已改）、`StoredEnchantments` 路径实机、`Int` 类型魔咒 id 实机、`leaves` 之外的旧别名逐条、其他资源包（非灰度贴图）下的草方块侧面行为（不透明侧面保持预着色、不整体染色）。
+- 已知：Wiki Blocks2 含少量技术/未用方块（元素、化学台等），已补「元素：氢」等中文名或保留英文/技术名；9 条 1.26.60 新方块（浮冰砖台阶等）中文名为派生翻译；4 条旧 ID（`disc_press` / `lava_cauldron` / `lockedchest` / `oreRuby`）无对应新 ID，未建别名。
+- 测试副本 `BediT87` 已删；`testFOR` 本体未进（本轮仅进入 `BediT87`；`testFOR` level.dat mtime 仍为 19:12，db 17:56）；`witch` 未改；26.60 25 世界；`ui.json` 恢复 19:55 用户状态（activeTab=0 地图、1511,349,1276×1149、字号 24、浅色、cursorScale=0.9、defaultCursorScale=1.55、invTagHeight=357）；26.51 未动；临时脚本/截图清理。
 
 ## v1.9.2 新增 / 修复（2027-01-02）
 
