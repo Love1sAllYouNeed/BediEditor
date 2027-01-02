@@ -11,7 +11,7 @@
   1.26.51：`lip install github.com/Love1sAllYouNeed/BediEditor#26_51`；历史版本同样用新 ID 安装：`lip install github.com/Love1sAllYouNeed/BediEditor@1.4.0`（旧包 ID 已随旧 ID 页下线）。
 - **资源页**：<https://levimc.org/zh-Hans/mods/github.com/Love1sAllYouNeed/BediEditor/>（包文件为仓库根 `lip.toml`；v1.5.0 起包 ID 迁移到新用户名；2026-12-25 起 1.0.1–1.4.0 历史版本也已统一归档到新 ID，资源页版本列表 1.0.1–1.5.1 与 1.5.6（v1.5.2 已撤回）；旧 ID 页不再保留）。
 - 两种 lip 变体：`""`（默认）与 `26_60` = 1.26.60 / LL `>=26.60.8 <26.61.0`；`26_51` = 1.26.51 / LL `26.51.*`（依赖 `LeviLamina#client`）。
-  安装资产分别是 Release 里的 `BediEditor-v1.9.2-mc1.26.60-ll26.60.x.zip` / `BediEditor-v1.9.2-mc1.26.51-ll26.51.9.zip`，安装到 `mods/BediEditor/`。
+  安装资产分别是 Release 里的 `BediEditor-v1.9.3-mc1.26.60-ll26.60.x.zip` / `BediEditor-v1.9.3-mc1.26.51-ll26.51.9.zip`，安装到 `mods/BediEditor/`。
 ## 安装（发布包 / 开发版手动安装）
 
 1. 下载 Releases 里对应版本的 zip 解压（得到 `BediEditor/` 文件夹），或构建完成后（见 docs/BUILD.md）把 `dist/mods/BediEditor/` 整个目录复制到
@@ -198,17 +198,27 @@
   配套服务端模组（自定义网络包），在路线图中。
 - **未加载区块无法修改群系**：玩家未加载的区域（地图「加载范围」范围外）没有服务端区块，无法改内存；也没有存档数据时 raw 改写不会生效；
   请在地图「加载范围」内选择可加载区块（范围随玩家位置与渲染/模拟距离设置变化；不采用内存强制加载/覆写）。
-- **v1.5.2 / v1.5.3 已撤回（请用 v1.9.2）**：v1.5.2 群系写回缺版本键 44，导致「近处区块改了没效果」；v1.5.3 改为手动补 44，但新生成 / 尚未被游戏保存的区块会因此变成空区块（**方块消失**）。
+- **v1.5.2 / v1.5.3 已撤回（请用 v1.9.3）**：v1.5.2 群系写回缺版本键 44，导致「近处区块改了没效果」；v1.5.3 改为手动补 44，但新生成 / 尚未被游戏保存的区块会因此变成空区块（**方块消失**）。
   v1.5.4 起改为「先让游戏完整存盘（方块+44+43）再改写」，存盘失败则安全跳过；若用 v1.5.3 改过群系后出现方块消失，该区块方块数据无法从存档自动恢复（详见 PUBLISH 修复记录）；请先备份世界再操作。
 - 尚未在真实游戏内验证（构建通过 + 静态审查完成）。首次进游戏如有异常请回报：
   现象 + 是否单人/联机 + 崩溃日志（若有）。
 
-## 当前构建（v1.9.2 正式版，1.26.51 分支）
+## 当前构建（v1.9.3 正式版，1.26.51 分支）
 
-- 发布包：GitHub **Releases** 页的 `BediEditor-v1.9.2-mc1.26.51-ll26.51.9.zip`（解压到 `<instance>/mods/` 即可；含 `assets/entities/` 实体图、`assets/entities/heads/` 头像与 v1.9.2 新增 `assets/renders/` 渲染图，请保留整个 `BediEditor/` 文件夹）
+- 发布包：GitHub **Releases** 页的 `BediEditor-v1.9.3-mc1.26.51-ll26.51.9.zip`（解压到 `<instance>/mods/` 即可；含 `assets/entities/` 实体图、`assets/entities/heads/` 头像与 v1.9.2 新增 `assets/renders/` 渲染图，请保留整个 `BediEditor/` 文件夹）
 - release: `dist/mods/BediEditor/BediEditor.dll`（26.51 分支）
-  SHA-256 `EA0F2E8446403B5419563B6C9FA947668D65CAA8338FAC5337429C8379F0BB98`
-- 26.60 主线发布包：Releases 页 `BediEditor-v1.9.2-mc1.26.60-ll26.60.x.zip`（DLL SHA-256 `6ACA98163A224B5E113FD5F9DC300FCF42E8C1F9B47ECF2294AF297A1ADA2B48`；源码在 `main` 分支）
+  SHA-256 `63C74BA6DB7214979C49D4D092A744E989153B13ABA6108B68DCB7D614E60409`
+- 26.60 主线发布包：Releases 页 `BediEditor-v1.9.3-mc1.26.60-ll26.60.x.zip`（DLL SHA-256 `7EDA6D7D73613846840192B3A7C01A86556A0B3090EB11462EBB972530CBBD42`；源码在 `main` 分支）
+
+## v1.9.3 新增 / 修复与操作（2027-01-02 晚）
+
+- **搜索**：游戏内无输入法，取消中文名子串搜索；改 **拼音首字母 / 全拼 + 重定向**：`cfk`/`caofangkuai`→草方块，`shitou`→石头，`grass`→grass_block，`tallgrass`→short_grass，`leaves`→oak_leaves；精确 ID 优先；输入筛选后直接点「添加到槽位」/失焦会自动套用高亮候选（Esc 不套用）。
+- **1.26.60 方块表**：1507 条新 ID + 36 条旧别名；修复草方块 / 石头 / 树叶 / 花 / 木板等「未知物品 / 缺少中文名」。
+- **草方块与染色贴图**：图标按群系染色（草、树叶、水等）；草方块侧面按 grass_side overlay 染色后叠到泥土底；十字/平面植物改平面图标；TGA 解码正常。
+- **方块实体 SNBT** 自动换行（方块信息页）；玩家/实体/方块实体共 12 个「写入 NBT」「重新读取」按钮改主题色。
+- **tag 编辑区**：拖拽分隔条移到下沿（120–600，双击 260，保存 `invTagHeight`）；物品栏/末影箱多余文字提示收进悬停 / `(?)`。
+- **魔咒 id 列表**：编辑 `ench`/`StoredEnchantments` 内 `id` 时弹出 Wiki 魔咒表（0–41），支持数字 / 拼音 / 全拼 / 标识符筛选，上下键 / Tab / Enter / 点击 / 失焦套用。
+- **验证**：26.60 `BediT87`（`testFOR` 副本）实测草方块图标/中文名、cfk/tallgrass/shitou/grass/stone 搜索、失焦套用、魔咒 sharp→9 / loot→14、分隔条 357→433；双击重置、方块实体 SNBT、`StoredEnchantments`、26.51 实机未逐项验证。详见 CHANGELOG v1.9.3 / release notes。
 
 ## v1.9.2 新增 / 修复与操作（2027-01-02）
 

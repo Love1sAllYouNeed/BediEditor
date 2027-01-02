@@ -544,7 +544,10 @@ void EntityInspector::draw() {
     // ---- 实体 NBT 编辑（树形 / SNBT），数据来自快照 ----
     if (ImGui::BeginTabBar("entityNbtTabs")) {
         if (ImGui::BeginTabItem("树形编辑")) {
-            if (ui::Button("写入 NBT##etree")) {
+            UiTheme::pushAccentButton();
+                bool const doWrite = ui::Button("写入 NBT##etree");
+                UiTheme::popAccentButton();
+                if (doWrite) {
                 if (mTree.loaded()) {
                     edit::Request r;
                     r.kind     = edit::Request::Kind::LoadEntityNbt;
@@ -559,7 +562,10 @@ void EntityInspector::draw() {
                 }
             }
             ImGui::SameLine();
-            if (ui::Button("重新读取##etree")) {
+            UiTheme::pushAccentButton();
+                bool const doRead = ui::Button("重新读取##etree");
+                UiTheme::popAccentButton();
+                if (doRead) {
                 snap::requestEntityNbt(mSelectedId);
             }
             hints::tipLast("重新读取：重新采集该实体的最新 NBT（建议每次编辑前先点一次，避免用旧数据覆盖）");
@@ -574,7 +580,10 @@ void EntityInspector::draw() {
             }
             float const rawH = std::max(200.0f, ImGui::GetFontSize() * 12.0f);
             mSnbt.draw("##entityNbtRaw", rawH);
-            if (ui::Button("写入 NBT##eraw")) {
+            UiTheme::pushAccentButton();
+                bool const doWrite = ui::Button("写入 NBT##eraw");
+                UiTheme::popAccentButton();
+                if (doWrite) {
                 edit::Request r;
                 r.kind     = edit::Request::Kind::LoadEntityNbt;
                 r.entityId = mSelectedId;
@@ -583,7 +592,10 @@ void EntityInspector::draw() {
                 mReloadAt = mEditFrame + 30;
             }
             ImGui::SameLine();
-            if (ui::Button("重新读取##eraw")) {
+            UiTheme::pushAccentButton();
+                bool const doRead = ui::Button("重新读取##eraw");
+                UiTheme::popAccentButton();
+                if (doRead) {
                 snap::requestEntityNbt(mSelectedId);
             }
             hints::tipLast("重新读取：重新采集该实体的最新 NBT（建议每次编辑前先点一次，避免用旧数据覆盖）");

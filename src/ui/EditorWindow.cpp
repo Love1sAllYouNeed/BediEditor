@@ -249,7 +249,7 @@ void EditorWindow::draw() {
         if (fadeClosing) ImGui::PushItemFlag(ImGuiItemFlags_Disabled, true);
 
         if (ImGui::BeginMenuBar()) {
-            ImGui::TextUnformatted("BediEditor 1.9.2");
+            ImGui::TextUnformatted("BediEditor 1.9.3");
             ImGui::EndMenuBar();
         }
 
@@ -856,7 +856,7 @@ void EditorWindow::drawInspectorTab() {
 }
 
 void EditorWindow::drawAboutTab() {
-    ImGui::TextUnformatted("BediEditor 1.9.2");
+    ImGui::TextUnformatted("BediEditor 1.9.3");
     ImGui::TextUnformatted("游戏内世界编辑器（LeviLamina Client），功能对齐 BedrockMap。");
     ImGui::Separator();
 
@@ -1082,6 +1082,15 @@ ImGui::TextWrapped(
             "各 NBT 编辑界面（树形 / SNBT）顶部都有该提示。"
         );
         ImGui::TextWrapped(
+            "v1.9.3 新增 / 修复：① 方块实体 SNBT 编辑接入自动换行（方块信息页「SNBT 文本」与玩家/实体页共用 SnbtEditor；写入时去掉字符串外换行）；"
+            "② 搜索改为「拼音首字母 / 全拼 + 重定向」：游戏内无法用输入法输入中文，取消中文名子串搜索；cfk / caofangkuai → 草方块，旧 ID / 旧名重定向 grass→grass_block、tallgrass→short_grass、leaves→oak_leaves、yellow_flower→dandelion、shitou→stone 等，精确 ID 优先（stone → stone）；失焦自动套用候选（输入 cfk 后直接点「添加到槽位」会加入 grass_block）；"
+            "③ 1.26.60 方块 ID 表全面更新（1507 条，Wiki Blocks2 + 原版语言）：补齐 grass_block / stone / oak_leaves / short_grass / tall_grass / dandelion / poppy / oak_planks / stone_bricks 等，并加 36 条旧方块别名（grass / tallgrass / leaves / wool / log / planks 等），修复「未知物品 / 缺少中文名」与草方块查不到的问题；"
+            "④ 图标按群系染色：资源包把草 / 树叶贴图做成灰度图由游戏染色，图标现在按 TintMethod 取当前群系颜色（草 / 树叶 / 水 / 蕨等）；草方块侧面识别为 grass_side overlay（TGA 半透明草边）并叠到 dirt 底；十字/平面植物（矮草丛、高草丛、花、树苗等）改为平面图标；TGA 解码本身正常（stb 已验证），此前发灰是缺染色 + 草方块 ID 不在旧表；"
+            "⑤ 物品栏 / 末影箱：tag 编辑区下沿新增拖拽分隔条（下沿拖动改高度 120–600、双击恢复 260、保存 invTagHeight）；多余文字提示收进悬停说明与 (?) 浮层（tag 标题压缩为一行；空槽位 / 非 Compound 提示改用 (!) 悬停；搜索与数量说明放到 placeholder / 按钮 tooltip）；"
+            "⑥ 玩家页 / 实体页 / 方块实体页的「写入 NBT」「重新读取」按钮（树形 + SNBT 共 12 个）改为主题色；"
+            "⑦ 编辑魔咒 id 时弹出魔咒列表（参照 Wiki 基岩版魔咒 ID 0–41，含风爆 / 致密 / 破甲 / 突进）：NBT 树中 ench / StoredEnchantments 列表元素内的 id 字段（Short/Int）改为文本输入 + 列表浮层，可按数字 / 拼音首字母 / 全拼 / 标识符筛选（sharp→#9 锋利、bh→保护、loot→#14 抢夺）；上下键选择、Tab/Enter 确认、点击应用、失焦自动套用；写入 Short/Int 并入撤销栈；附魔列表也写进悬停说明。"
+        );
+        ImGui::TextWrapped(
             "v1.9.2 新增 / 修复：① 实体页性能：ID 归一化与图标尺寸查询改为 O(1) 映射（原 normalizeId 每行线性扫 1739 条并分配字符串），实体列表绘制耗时约 11.6 ms/帧 → 0.05 ms/帧，实体页帧率约 70 → 138 FPS（12 个实体，26.60 实测）；"
             "② SNBT 文本自动按窗口宽度换行（安全位置断行，不拆 token/字符串；写入时去掉字符串外换行，字符串内保留），支持长 NBT 单行内容；"
             "③ 物品栏弹窗尺寸随字号缩放（24 px 字号下不再裁切字段/按钮），tag 编辑区新增可拖拽分隔条（120–600 px，默认 260，双击恢复，保存 ui.json invTagHeight）；"
@@ -1137,7 +1146,7 @@ ImGui::TextWrapped(
             "参考：bedrock-dev/BedrockMap（功能与格式）、bedrock-level（LevelDB / HSA / mcstructure 格式）、"
             "CoralFans-Dev/CoralMap（DX11 / ImGui 接入，CC0）、LeviLamina（加载器）；"
             "NBT 标签中文注解参考 Minecraft Wiki《基岩版存档格式》（实体格式 / 方块实体格式 / 物品格式）。"
-            "BediEditor 1.9.2，MIT 许可。"
+            "BediEditor 1.9.3，MIT 许可。"
         );
     }
 }

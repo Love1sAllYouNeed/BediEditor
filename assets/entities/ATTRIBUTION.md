@@ -30,9 +30,16 @@
 - 来源：Minecraft Wiki 方块 / 物品渲染图（中文 `zh.minecraft.wiki` / 英文 `minecraft.wiki`）；许可 **CC BY-NC-SA 3.0**。
 - 处理：取页面首图（GIF 取首帧）、裁透明边、等比缩放至最长边 ≤160 px、转 PNG；未修改图像内容。
 
-## 5) 使用限制
+## 5) 1.26.60 方块 / 魔咒数据与拼音（v1.9.3 新增）
+
+- **方块 ID / 中文名表**（`src/ui/GameIdTables.inc` 1507 条、`src/ui/BlockAliases.inc` 36 条）：方块 ID 与英文名取自 Minecraft Wiki「Bedrock Edition data values/Blocks2」（`https://minecraft.wiki/w/Bedrock_Edition_data_values/Blocks2`，2027-01-02 抓取；**CC BY-NC-SA 3.0**），中文名对照游戏自带原版 `zh_CN.lang` / `en_US.lang` 生成；少量新方块中文名为规则派生 / 保留英文。
+- **魔咒 ID 表**（`src/ui/EnchantIds.inc` 42 条）：取自中文 Minecraft Wiki「基岩版数据值 → 魔咒ID」（`https://zh.minecraft.wiki/w/基岩版数据值`，2027-01-02 抓取；**CC BY-NC-SA 3.0**）。
+- **拼音 / 重定向**（`src/ui/NameSearch.inc`）：中文名拼音由 pypinyin（MIT）离线生成；重定向词为旧 ID / 旧名 / 常用简称，无版权内容。
+- 以上为数据表（非图像资源）；随本 Mod 一并按 CC BY-NC-SA 3.0 署名共享，使用时请保留本文件与 PROVENANCE.md。
+
+## 6) 使用限制
 
 - 所有图片仅用于 BediEditor 客户端本地 UI 的实体图标显示，不用于再分发、商业用途或暗示 Mojang/Minecraft Wiki 认可。
-- 若公开分发本模组资源，请遵守 CC BY-NC-SA 3.0（署名、非商业、相同方式共享）并保留本文件、`COVERAGE.md`、`HEADS.md` 与 `renders/RENDERS.md`。
+- 若公开分发本模组资源，请遵守 CC BY-NC-SA 3.0（署名、非商业、相同方式共享）并保留本文件、`COVERAGE.md`、`HEADS.md`、`renders/RENDERS.md` 与 `docs/PROVENANCE.md`。
 
-生成时间：2027-01-01 23:39 (Asia/Shanghai)；v1.9.1 补充头像说明：2027-01-02；v1.9.2 补充渲染图说明：2027-01-02
+生成时间：2027-01-01 23:39 (Asia/Shanghai)；v1.9.1 补充头像说明：2027-01-02；v1.9.2 补充渲染图说明：2027-01-02；v1.9.3 补充方块 / 魔咒数据与拼音说明：2027-01-02

@@ -7,6 +7,7 @@
 #include "diag/Log.h"
 #include "ui/MapView.h"
 #include "ui/NbtTreeView.h"
+#include "ui/SnbtEditor.h"
 #include "world/EditQueue.h"
 #include "world/Snapshots.h"
 #include "world/WorldData.h"
@@ -170,7 +171,7 @@ void BlockInspector::draw() {
     static uint64_t    s_lastGen   = 0;
     static int         s_frame     = 0;
     static int         s_reloadAt  = -1;
-    static char        s_rawBuf[65536] = {};
+    static SnbtEditor  s_snbt;
     static NbtTreeView s_tree;
 
     ++s_frame;
@@ -180,11 +181,11 @@ void BlockInspector::draw() {
         s_lastGen = info.generation;
         if (info.hasBlockEntity) {
             bool ok = s_tree.loadFromSnbt(info.nbt);
-            std::snprintf(s_rawBuf, sizeof(s_rawBuf), "%s", info.nbt.c_str());
+            s_snbt.setText(info.nbt);
             diag::log("BlockInspector: load snapshot gen=%llu be=1 len=%zu treeOk=%d", (unsigned long long)info.generation, info.nbt.size(), ok ? 1 : 0);
         } else {
             s_tree.clear();
-            s_rawBuf[0] = 0;
+            s_snbt.clear();
         }
     }
 
@@ -215,7 +216,10 @@ void BlockInspector::draw() {
     if (sp) {
         if (ImGui::BeginTabBar("nbtEditMode")) {
             if (ImGui::BeginTabItem("树形编辑")) {
-                if (ui::Button("写入 NBT##tree")) {
+                UiTheme::pushAccentButton();
+                bool const doWriteTree = ui::Button("写入 NBT##tree");
+                UiTheme::popAccentButton();
+                if (doWriteTree) {
                     if (s_tree.loaded()) {
                         edit::Request r;
                         r.kind = edit::Request::Kind::LoadNbt;
@@ -231,7 +235,10 @@ void BlockInspector::draw() {
                     }
                 }
                 ImGui::SameLine();
-                if (ui::Button("重新读取##tree")) {
+                UiTheme::pushAccentButton();
+                bool const doReadTree = ui::Button("重新读取##tree");
+                UiTheme::popAccentButton();
+                if (doReadTree) {
                     snap::requestBlock(info.x, info.y, info.z);
                 }
                 bool const readHovered = !hints::inlineDesc() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
@@ -252,23 +259,30 @@ void BlockInspector::draw() {
                 // 标题缩短为一行可容纳的长度（大字号 / 窄窗口下不裁切）；“改完点写入”由下方按钮与提示说明
                 ui::Text("高级：直接编辑 SNBT 文本:");
                 if (hints::inlineDesc()) {
-                    ui::TextColored(UiTheme::getInstance().warnText(), "提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改。");
+                    ui::TextColored(UiTheme::getInstance().warnText(), "提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改；文本自动按窗口宽度换行。");
                 } else {
                     ImGui::SameLine();
-                    hints::hintIcon("提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改。", "##beRawHint");
+                    hints::hintIcon("提示：建议在每次编辑前重新读取一次（点「重新读取」获取最新数据），再修改；文本自动按窗口宽度换行。", "##beRawHint");
                 }
-                ImGui::InputTextMultiline("##beNbtRaw", s_rawBuf, sizeof(s_rawBuf), ImVec2(-1, 220.0f));
-                if (ui::Button("写入 NBT##raw")) {
+                float const rawH = std::max(220.0f, ImGui::GetFontSize() * 12.0f);
+                s_snbt.draw("##beNbtRaw", rawH);
+                UiTheme::pushAccentButton();
+                bool const doWriteRaw = ui::Button("写入 NBT##raw");
+                UiTheme::popAccentButton();
+                if (doWriteRaw) {
                     edit::Request r;
                     r.kind = edit::Request::Kind::LoadNbt;
                     r.pos  = BlockPos(info.x, info.y, info.z);
                     r.dim  = w.dimId;
-                    r.text = s_rawBuf;
+                    r.text = s_snbt.raw();
                     edit::submit(std::move(r));
                     s_reloadAt = s_frame + 30;
                 }
                 ImGui::SameLine();
-                if (ui::Button("重新读取##raw")) {
+                UiTheme::pushAccentButton();
+                bool const doReadRaw = ui::Button("重新读取##raw");
+                UiTheme::popAccentButton();
+                if (doReadRaw) {
                     snap::requestBlock(info.x, info.y, info.z);
                 }
                 bool const readHovered = !hints::inlineDesc() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
@@ -285,7 +299,7 @@ void BlockInspector::draw() {
     } else {
         ui::Text("方块实体 NBT（只读）:");
         ImGui::BeginChild("beNbt", ImVec2(0, 0), ImGuiChildFlags_Borders);
-        ImGui::TextWrapped("%s", s_rawBuf);
+        ImGui::TextWrapped("%s", info.nbt.c_str());
         ImGui::EndChild();
     }
 }

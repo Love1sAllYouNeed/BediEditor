@@ -1,6 +1,7 @@
 #include "ui/NameSuggest.h"
 
 #include "ui/UiTheme.h"
+#include "NameSearch.inc"
 
 #include <imgui.h>
 #include <imgui_internal.h> // ReloadUserBufAndSelectAll / NavMoveRequestCancel / InputTextDeactivatedState / BringWindowToDisplayFront
@@ -32,7 +33,7 @@ constexpr float kWindowWidth = 420.0f;
 constexpr float kMaxListH    = 260.0f;
 constexpr float kPad         = 8.0f;
 
-char const* const kHint = "↑↓ 切换 · Tab 确认 · 鼠标点击选择";
+char const* const kHint = "上下键切换 · Tab 确认 · 鼠标点击选择";
 char const* const kEmptyText = "无匹配候选（可直接输入任意 ID）";
 
 // ---------------------------------------------------------------------------
@@ -94,6 +95,56 @@ bool segmentStart(std::string const& s, std::string const& q) {
     return false;
 }
 
+// 归一化「重定向词」：去命名空间、小写、空格/连字符→下划线（与查询归一化一致）
+std::string normalizeTerm(std::string s) {
+    s = trimCopy(s);
+    for (char& c : s) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    if (s.rfind("minecraft:", 0) == 0) s.erase(0, 10);
+    if (!s.empty()) {
+        bool ascii = true;
+        for (unsigned char c : s) {
+            if (c >= 0x80) { ascii = false; break; }
+        }
+        if (ascii) {
+            for (char& c : s) {
+                if (c == ' ' || c == '-') c = '_';
+            }
+        }
+    }
+    return s;
+}
+
+std::unordered_map<std::string, std::pair<std::string, std::string>> const& pinyinByZh() {
+    static std::unordered_map<std::string, std::pair<std::string, std::string>> const kMap = [] {
+        std::unordered_map<std::string, std::pair<std::string, std::string>> m;
+        m.reserve(kNamePinyinCount * 2 + 16);
+        for (size_t i = 0; i < kNamePinyinCount; ++i) {
+            if (kNamePinyin[i].zh) m.emplace(kNamePinyin[i].zh, std::make_pair(kNamePinyin[i].full ? kNamePinyin[i].full : "", kNamePinyin[i].init ? kNamePinyin[i].init : ""));
+        }
+        return m;
+    }();
+    return kMap;
+}
+
+std::unordered_map<std::string, std::string> const& redirectTargets() {
+    static std::unordered_map<std::string, std::string> const kMap = [] {
+        std::unordered_map<std::string, std::string> m;
+        m.reserve(kNameRedirectCount * 2 + 16);
+        for (size_t i = 0; i < kNameRedirectCount; ++i) {
+            if (!kNameRedirects[i].term || !kNameRedirects[i].target) continue;
+            std::string term = normalizeTerm(kNameRedirects[i].term);
+            if (term.empty()) continue;
+            std::string tgt = kNameRedirects[i].target;
+            if (tgt.find(':') == std::string::npos) tgt = "minecraft:" + tgt;
+            m[term] = tgt;
+        }
+        return m;
+    }();
+    return kMap;
+}
+
 // ---------------------------------------------------------------------------
 // 候选表缓存（小写化 / popular / 中文名回退只做一次；过滤时只做轻量比较）
 // ---------------------------------------------------------------------------
@@ -106,6 +157,8 @@ struct Row {
     std::string    idLower;
     std::string    shortLower;
     std::string    zhLower;
+    std::string    pyFull;              // 中文名全拼（小写，去非字母数字；来自 NameSearch.inc）
+    std::string    pyInit;              // 中文名拼音首字母
 };
 
 struct Table {
@@ -114,6 +167,7 @@ struct Table {
     std::vector<IdEntry>                      entries;
     std::vector<Row>                          rows;
     std::unordered_map<std::string, uint32_t> byId;
+    std::unordered_map<std::string, uint32_t> redirects; // 归一化词 → 行下标
     std::vector<uint32_t>                     popular;
     uint64_t                                  version = 0;
     bool                                      ready   = false;
@@ -147,9 +201,10 @@ std::vector<char const*> popularSeeds(Kind k) {
     case Kind::Block:
         return {
             "stone", "grass_block", "dirt", "cobblestone", "oak_planks", "oak_log", "sand", "gravel",
-            "glass", "bricks", "oak_leaves", "torch", "iron_block", "gold_block", "diamond_block",
-            "obsidian", "netherrack", "end_stone", "chest", "crafting_table", "furnace", "bedrock",
-            "water", "lava", "tnt", "glowstone", "stone_bricks", "deepslate", "emerald_block"
+            "glass", "bricks", "oak_leaves", "short_grass", "tall_grass", "torch", "iron_block",
+            "gold_block", "diamond_block", "obsidian", "netherrack", "end_stone", "chest",
+            "crafting_table", "furnace", "bedrock", "water", "lava", "tnt", "glowstone",
+            "stone_bricks", "deepslate", "emerald_block"
         };
     case Kind::Entity:
         return {
@@ -233,10 +288,19 @@ Table& ensureTable(Kind kind) {
             if (z != e.id && z != assets::normalizeId(e.id)) r.zh = z;
         }
         r.zhLower = asciiLower(r.zh);
+        if (auto pit = pinyinByZh().find(r.zh); pit != pinyinByZh().end()) {
+            r.pyFull = pit->second.first;
+            r.pyInit = pit->second.second;
+        }
         t.rows.push_back(std::move(r));
     }
     for (uint32_t i = 0; i < static_cast<uint32_t>(t.rows.size()); ++i) {
         t.byId.emplace(t.rows[i].id, i);
+    }
+    // 重定向词 → 行：旧 ID / 旧中文名 / 常用简称 / 全部中文名精确重定向
+    for (auto const& [term, tgt] : redirectTargets()) {
+        auto it = t.byId.find(tgt);
+        if (it != t.byId.end()) t.redirects.emplace(term, it->second);
     }
     // popular 列表
     {
@@ -281,27 +345,67 @@ std::vector<uint32_t> filterRows(Table const& t, std::string const& raw) {
         return out;
     }
 
+    // 拼音查询：只由字母组成（支持首字母 / 全拼；不匹配中文名子串——中文输入法在游戏内不可用）。
+    std::string pyQ;
+    bool        pyEligible = true;
+    for (char c : idQ) {
+        if (c >= 'a' && c <= 'z') pyQ.push_back(c);
+        else { pyEligible = false; break; }
+    }
+    if (!pyEligible) pyQ.clear();
+
+    // 重定向命中：旧 ID / 旧中文名 / 简称（如 grass→grass_block、tallgrass→short_grass、shitou→stone）
+    auto const& rmap = redirectTargets();
+    uint32_t    redirectIdx = UINT32_MAX;
+    if (auto it = rmap.find(normalizeTerm(q)); it != rmap.end()) {
+        auto rit = t.byId.find(it->second);
+        if (rit != t.byId.end()) redirectIdx = rit->second;
+    }
+    if (redirectIdx == UINT32_MAX && idQ != q) {
+        if (auto it = rmap.find(idQ); it != rmap.end()) {
+            auto rit = t.byId.find(it->second);
+            if (rit != t.byId.end()) redirectIdx = rit->second;
+        }
+    }
+
     struct Hit {
         uint32_t idx;
         int      rank;
     };
     std::vector<Hit> hits;
     hits.reserve(256);
+    std::vector<uint8_t> seen(t.rows.size(), 0);
+    auto pushHit = [&](uint32_t idx, int rank) {
+        if (idx >= seen.size() || seen[idx]) return;
+        seen[idx] = 1;
+        hits.push_back({idx, rank});
+    };
+    if (redirectIdx != UINT32_MAX) pushHit(redirectIdx, 0);
+
     for (uint32_t i = 0; i < static_cast<uint32_t>(t.rows.size()); ++i) {
+        if (i == redirectIdx) continue;
         Row const& r = t.rows[i];
         int        rank = -1;
-        bool const idPrefix = r.shortLower.rfind(idQ, 0) == 0 || r.idLower.rfind(idQ, 0) == 0;
-        bool const zhPrefix = r.zhLower.rfind(q, 0) == 0;
-        if (idPrefix || zhPrefix) {
+        bool const exact     = r.shortLower == idQ || r.idLower == ("minecraft:" + idQ) || r.idLower == idQ;
+        bool const idPrefix  = r.shortLower.rfind(idQ, 0) == 0 || r.idLower.rfind(idQ, 0) == 0;
+        bool const pyPrefix  = !pyQ.empty() && ((r.pyInit.rfind(pyQ, 0) == 0) || (r.pyFull.rfind(pyQ, 0) == 0));
+        if (exact) {
             rank = 0;
-        } else if (segmentStart(r.shortLower, idQ) || segmentStart(r.idLower, idQ)) {
+        } else if (idPrefix || pyPrefix) {
             rank = 1;
-        } else if (r.idLower.find(idQ) != std::string::npos || r.zhLower.find(q) != std::string::npos) {
+        } else if (segmentStart(r.shortLower, idQ) || segmentStart(r.idLower, idQ)) {
             rank = 2;
+        } else {
+            bool const idSub = r.idLower.find(idQ) != std::string::npos;
+            bool const pySub = pyQ.size() >= 2 && r.pyFull.find(pyQ) != std::string::npos;
+            if (idSub || pySub) rank = 3;
         }
-        if (rank >= 0) hits.push_back({i, rank});
+        if (rank >= 0) pushHit(i, rank);
     }
-    std::stable_sort(hits.begin(), hits.end(), [](Hit const& a, Hit const& b) { return a.rank < b.rank; });
+    std::stable_sort(hits.begin(), hits.end(), [](Hit const& a, Hit const& b) {
+        if (a.rank != b.rank) return a.rank < b.rank;
+        return a.idx < b.idx;
+    });
     if (hits.size() > static_cast<size_t>(kMaxResults)) hits.resize(kMaxResults);
     out.reserve(hits.size());
     for (auto const& h : hits) out.push_back(h.idx);
@@ -328,6 +432,7 @@ struct State {
     bool    activePrev  = false;  // 上一帧输入框是否激活（检测重新激活）
     bool    suppress    = false;  // Tab 应用后：输入框仍聚焦但先不弹列表，直到文本变化 / 重新点击 / ↑↓
     std::string suppressQuery;
+    std::string originBuf;        // 激活时的初始文本（用于失焦自动套用候选；Esc 恢复原文本时不误套用）
     int     highlight   = 0;
     int     scrollTo    = -1;     // 待“滚动到可见”的行号；-1 表示无
     float   scrollY     = 0.0f;
@@ -406,6 +511,7 @@ Result draw(char const* id, char* buf, size_t bufSize, Kind kind) {
     // ---- 1) 必须在绘制本函数任何窗口/控件之前读取输入框状态（LastItemData 指向 InputText） ----
     ImGuiID const inputId  = ImGui::GetItemID();
     bool const    active   = ImGui::IsItemActive();
+    bool const    deact    = ImGui::IsItemDeactivated();
     ImVec2 const  inputMin = ImGui::GetItemRectMin();
     ImVec2 const  inputMax = ImGui::GetItemRectMax();
     ImGuiID const stateKey = ImGui::GetID(id);
@@ -435,8 +541,11 @@ Result draw(char const* id, char* buf, size_t bufSize, Kind kind) {
 
     ImVec2 const  mouse = io.MousePos;
     bool const    click = io.MouseClicked[ImGuiMouseButton_Left];
-    bool const    enter = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
-    bool const    esc   = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+    // InputText 在按下 Enter 的当帧会锁定 Enter（SetKeyOwner + LockThisFrame），legacy IsKeyPressed 当帧为 false；
+    // 额外读取原始按键状态，保证候选能当帧应用（与 EnchantSuggest 一致）。
+    bool const    enter = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)
+                        || io.KeysData[ImGuiKey_Enter - ImGuiKey_NamedKey_BEGIN].Down || io.KeysData[ImGuiKey_KeypadEnter - ImGuiKey_NamedKey_BEGIN].Down;
+    bool const    esc   = ImGui::IsKeyPressed(ImGuiKey_Escape, false) || io.KeysData[ImGuiKey_Escape - ImGuiKey_NamedKey_BEGIN].Down;
     bool const    tab   = ImGui::IsKeyPressed(ImGuiKey_Tab, false) && !io.KeyCtrl && !io.KeyAlt;
     bool const    up    = ImGui::IsKeyPressed(ImGuiKey_UpArrow, true);
     bool const    down  = ImGui::IsKeyPressed(ImGuiKey_DownArrow, true);
@@ -481,6 +590,21 @@ Result draw(char const* id, char* buf, size_t bufSize, Kind kind) {
                 }
                 return res;
             }
+            // 失焦自动套用：输入了筛选文本（与激活时不同）且仍有候选时，点击别处 / 点击「应用修改」等会先采用当前高亮候选。
+            // 这样在添加物品框输入 cfk 后直接点「添加到槽位」也会加入 grass_block，而不是字面量 cfk。
+            // Esc 会恢复原文本（buf == originBuf），不会误套用。
+            if (deact && !st.filtered.empty() && std::string(buf) != st.originBuf) {
+                ensureFilter(st, buf, kind);
+                if (!st.filtered.empty()) {
+                    Table const& t       = ensureTable(st.filterKind);
+                    int const     row    = std::clamp(st.highlight, 0, static_cast<int>(st.filtered.size()) - 1);
+                    if (applyCandidate(st, t, row, buf, bufSize, inputId)) {
+                        closeAfterApply();
+                        res.applied = true;
+                        return res;
+                    }
+                }
+            }
             // 点别处 / Esc / 程序性失焦：关闭，不应用。
             (void)esc;
             closeOverlay();
@@ -495,6 +619,7 @@ Result draw(char const* id, char* buf, size_t bufSize, Kind kind) {
 
     bool const itemClicked = click && mouse.x >= inputMin.x && mouse.x <= inputMax.x && mouse.y >= inputMin.y && mouse.y <= inputMax.y;
     bool const reactivated = !wasActivePrev;
+    if (reactivated) st.originBuf.assign(buf);
 
     // Tab 应用后保持关闭，直到：继续编辑 / 再次点击输入框 / 重新激活输入框 / 按 ↑↓。
     if (st.suppress) {

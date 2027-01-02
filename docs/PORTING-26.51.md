@@ -23,6 +23,12 @@ xmake -r
 | `stb` | 2025.03.14 | 贴图解码（stb_image） |
 | `levibuildscript` / `imgui` / `nlohmann_json` | 同主线 | |
 
+## v1.9.3 同步说明（2027-01-02 晚）
+
+- 26.51 分支与主线同步 v1.9.3 全部改动：方块实体 SNBT 自动换行；搜索改拼音首字母/全拼+重定向；1.26.60 方块 ID 表 1507 条 + 36 旧别名；草/树叶等群系染色与草侧 overlay 叠加、平面植物图标；tag 分隔条移到底部；提示收纳；写入/重新读取按钮主题色；魔咒 id 列表（`EnchantIds.inc` + `EnchantSuggest`）。
+- 新增源文件：`src/ui/BlockAliases.inc`、`NameSearch.inc`、`EnchantIds.inc`、`EnchantSuggest.h/.cpp`；`GameIdTables.inc` 方块表重写。26.51 专属 `PlayerHook.h` / `MapView.cpp` 未改；仅构建验证（未实机）。
+- 构建：26.51 DLL SHA-256 `63C74BA6DB7214979C49D4D092A744E989153B13ABA6108B68DCB7D614E60409`（4,274,176 B）。
+
 ## v1.9.2 同步说明（2027-01-02）
 
 - 26.51 分支与主线同步 v1.9.2 全部改动（实体页 O(1) 性能修复 / SNBT 自动换行 / tag 区高度可拖拽 + 弹窗随字号缩放 / 空槽位与已用格数 / ench 追加附魔条目 / 3D 方块与缺失物品 Wiki 渲染图 69 张 / 等轴测 52×60）；渲染图位于 `assets/renders/`，头像位于 `assets/entities/heads/`（88 PNG）。
