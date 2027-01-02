@@ -37,6 +37,7 @@ namespace {
 
 #include "ItemIconAliases.inc"
 #include "EntityHeadImages.inc"
+#include "RenderImages.inc"
 
 char const* findItemIconAlias(std::string const& shortName) {
     for (size_t i = 0; i < kItemIconAliasCount; ++i) {
@@ -58,6 +59,7 @@ bool          sProbed          = false;
 std::filesystem::path sModDir;
 
 std::unordered_map<std::string, TexEntry> sTexCache;      // key -> GPU 纹理
+std::unordered_map<ID3D11ShaderResourceView*, ImVec2> sSrvSize; // srv -> 原始像素尺寸（iconNaturalSize O(1)）
 std::unordered_map<std::string, std::string> sItemTexPath; // item short -> texture path (from item_texture.json)
 bool          sItemTexMapTried = false;
 bool          sItemTexMapOk    = false;
@@ -204,6 +206,7 @@ bool uploadTexture(int w, int h, std::vector<unsigned char> const& rgba, TexEntr
     e.srv = srv;
     e.w   = w;
     e.h   = h;
+    sSrvSize[srv] = ImVec2(static_cast<float>(w), static_cast<float>(h));
     return true;
 }
 
@@ -383,16 +386,16 @@ bool buildBlockIcon(Block const& block, std::vector<unsigned char>& out, int& ow
     if (!top.valid() || !left.valid() || !right.valid()) return false;
 
     // 64×64 等距方块：顶面菱形 + 左/右侧面
-    // 60×60 等距立方体：顶面菱形高 30、左右侧面高 30，宽高 1:1，尽量填满 64×64 画布
-    // （旧版 54×54 且留边较大，在物品栏小格子里会显得偏小/偏扁）。
+    // 真等轴测方块：高 60（顶面菱形高 30 + 侧面高 30）、宽 52（宽高比 0.867，与等轴测投影一致），
+    // 不再画成 1:1 正方形（此前 60×60 会显得偏宽/压扁）。
     constexpr int   kS = 64;
     constexpr float T_x = 32.0f, T_y = 2.0f;
-    constexpr float R_x = 62.0f, R_y = 17.0f;
+    constexpr float R_x = 58.0f, R_y = 17.0f;
     constexpr float B_x = 32.0f, B_y = 32.0f;
-    constexpr float L_x = 2.0f,  L_y = 17.0f;
+    constexpr float L_x = 6.0f,  L_y = 17.0f;
     constexpr float C_x = 32.0f, C_y = 62.0f;
-    constexpr float D_x = 2.0f,  D_y = 47.0f;
-    constexpr float E_x = 62.0f, E_y = 47.0f;
+    constexpr float D_x = 6.0f,  D_y = 47.0f;
+    constexpr float E_x = 58.0f, E_y = 47.0f;
     FaceGeo const topF{{T_x, T_y}, {R_x - T_x, R_y - T_y}, {L_x - T_x, L_y - T_y}};
     FaceGeo const leftF{{L_x, L_y}, {B_x - L_x, B_y - L_y}, {D_x - L_x, D_y - L_y}};
     FaceGeo const rightF{{B_x, B_y}, {R_x - B_x, R_y - B_y}, {C_x - B_x, C_y - B_y}};
@@ -472,6 +475,26 @@ bool loadHeadImage(std::string const& headStem, TexEntry& e) {
     return uploadTexture(w, h, rgba, e);
 }
 
+std::string renderImageStem(std::string const& normId) {
+    for (size_t i = 0; i < kRenderImageCount; ++i) {
+        if (kRenderImageTable[i].id && normId == kRenderImageTable[i].id) {
+            return kRenderImageTable[i].stem ? kRenderImageTable[i].stem : "";
+        }
+    }
+    return "";
+}
+
+// 内置 3D 方块 / 缺失物品渲染图（assets/renders/<stem>.png；Minecraft Wiki CC BY-NC-SA 3.0）
+bool loadRenderImage(std::string const& stem, TexEntry& e) {
+    if (stem.empty()) return false;
+    std::string bytes;
+    if (!readDiskFile(modDir() / "assets" / "renders" / (stem + ".png"), bytes)) return false;
+    std::vector<unsigned char> rgba;
+    int w = 0, h = 0;
+    if (!decodeImage(bytes, rgba, w, h)) return false;
+    return uploadTexture(w, h, rgba, e);
+}
+
 // ---- 中文名 ----
 std::string runtimeLocaleName(std::string const& key) {
     try {
@@ -481,6 +504,19 @@ std::string runtimeLocaleName(std::string const& key) {
     } catch (...) {
     }
     return {};
+}
+
+// 内置 ID 表（物品/方块/实体）的小写 → 规范 ID 映射；首次使用时构建一次，之后 O(1)
+std::unordered_map<std::string, std::string> const& lowerIdMap() {
+    static std::unordered_map<std::string, std::string> const kMap = [] {
+        std::unordered_map<std::string, std::string> m;
+        m.reserve(2048);
+        for (auto const* table : {&itemIds(), &blockIds(), &entityIds()}) {
+            for (auto const& e : *table) m.emplace(lowerCopy(e.id), e.id);
+        }
+        return m;
+    }();
+    return kMap;
 }
 
 std::string findZh(std::vector<IdEntry> const& table, std::string const& normId) {
@@ -494,8 +530,11 @@ std::string findZh(std::vector<IdEntry> const& table, std::string const& normId)
     auto it = std::lower_bound(table.begin(), table.end(), lookup, [](IdEntry const& e, std::string const& v) { return e.id < v; });
     if (it != table.end() && it->id == lookup) return it->zh;
     std::string const lower = lowerCopy(lookup);
-    for (auto const& e : table) {
-        if (lowerCopy(e.id) == lower) return e.zh;
+    auto const&       map   = lowerIdMap();
+    auto              mit   = map.find(lower);
+    if (mit != map.end()) {
+        auto it2 = std::lower_bound(table.begin(), table.end(), mit->second, [](IdEntry const& e, std::string const& v) { return e.id < v; });
+        if (it2 != table.end() && it2->id == mit->second) return it2->zh;
     }
     return {};
 }
@@ -514,6 +553,8 @@ ID3D11ShaderResourceView* blockIconSrv(std::string const& blockId) {
     if (sBudget <= 0) return nullptr;
     --sBudget;
     e.tried = true;
+    // 3D 模型方块（铁砧 / 砂轮 / 附魔台 / 箱子 等）优先使用内置渲染图，避免立方体合成失真
+    if (loadRenderImage(renderImageStem(norm), e)) return e.srv;
     try {
         auto ref = Block::tryGetFromRegistry(HashedString(norm));
         if (!ref) {
@@ -574,6 +615,9 @@ ID3D11ShaderResourceView* itemIconSrv(std::string const& itemId) {
         if (path.empty()) continue;
         if (loadTextureFromPack(path, e)) return e.srv;
     }
+    // 1b) 内置渲染图：3D 模型方块（铁砧 / 砂轮 / 附魔台 / 铜傀儡像 等）与缺失贴图物品（旗帜 / 盾牌 / 调试棒 / 长矛 / 鹦鹉螺盔甲）
+    //     优先于等轴测合成；若资源包已有官方物品贴图，上面 1) 已优先命中。
+    if (loadRenderImage(renderImageStem(norm), e)) return e.srv;
     // 2) 方块物品：方块等距预览（若该 ID 是已注册方块）
     try {
         auto ref = Block::tryGetFromRegistry(HashedString(norm));
@@ -717,12 +761,11 @@ std::string normalizeId(std::string const& raw) {
     if (s.find(':') == std::string::npos) s = "minecraft:" + s;
     std::string const lower = lowerCopy(s);
     // 大小写不敏感匹配内置表，返回真实 ID（保留 appleEnchanted / seaLantern 等 camelCase 规范写法）
-    for (auto const* table : {&itemIds(), &blockIds(), &entityIds()}) {
-        for (auto const& e : *table) {
-            if (lowerCopy(e.id) == lower) return e.id;
-        }
-    }
-    return lower;
+    // O(1) 查找：提前构建小写 → 规范 ID 映射（原先每次线性扫 1739 条并逐条分配小写字符串，
+    // 实体页每帧每行调用 normalizeId/entityZh，导致明显掉帧）。
+    auto const& map = lowerIdMap();
+    auto        it  = map.find(lower);
+    return it != map.end() ? it->second : lower;
 }
 std::string shortId(std::string const& id) {
     auto pos = id.find(':');
@@ -770,9 +813,8 @@ ImTextureID entityIcon(std::string const& typeName, bool isPlayer) {
 ImVec2 iconNaturalSize(ImTextureID tex, float fallback) {
     if (!tex) return ImVec2(fallback, fallback);
     auto* srv = reinterpret_cast<ID3D11ShaderResourceView*>(tex);
-    for (auto const& [k, e] : sTexCache) {
-        if (e.srv == srv) return ImVec2(static_cast<float>(e.w), static_cast<float>(e.h));
-    }
+    auto  it  = sSrvSize.find(srv);
+    if (it != sSrvSize.end()) return it->second;
     return ImVec2(fallback, fallback);
 }
 
@@ -793,12 +835,8 @@ void drawIcon(ImDrawList* dl, ImTextureID tex, ImVec2 pMin, ImVec2 pMax, float r
             }
         }
         dl->AddImage(tex, rmin, rmax, ImVec2(0, 0), ImVec2(1, 1));
-    } else {
-        ImVec2 const c((pMin.x + pMax.x) * 0.5f, (pMin.y + pMax.y) * 0.5f);
-        float const  fs = std::max(10.0f, std::min(size.x, size.y) * 0.55f);
-        ImVec2 const ts = ImGui::CalcTextSize("?");
-        dl->AddText(ImGui::GetFont(), fs, ImVec2(c.x - ts.x * 0.5f * (fs / ImGui::GetFontSize()), c.y - fs * 0.5f), ImGui::GetColorU32(ImGuiCol_TextDisabled), "?");
     }
+    // 无图标（空槽位 / 未知物品）：什么都不画（旧版画 "?" 占位，用户反馈空槽位显示问号不如留空）
 }
 
 void iconWidget(ImTextureID tex, float size) {
@@ -825,6 +863,7 @@ void releaseAll() {
         e.srv = nullptr;
     }
     sTexCache.clear();
+    sSrvSize.clear();
     sMissingLogged.clear();
 }
 

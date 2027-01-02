@@ -249,7 +249,7 @@ void EditorWindow::draw() {
         if (fadeClosing) ImGui::PushItemFlag(ImGuiItemFlags_Disabled, true);
 
         if (ImGui::BeginMenuBar()) {
-            ImGui::TextUnformatted("BediEditor 1.9.1");
+            ImGui::TextUnformatted("BediEditor 1.9.2");
             ImGui::EndMenuBar();
         }
 
@@ -856,7 +856,7 @@ void EditorWindow::drawInspectorTab() {
 }
 
 void EditorWindow::drawAboutTab() {
-    ImGui::TextUnformatted("BediEditor 1.9.1");
+    ImGui::TextUnformatted("BediEditor 1.9.2");
     ImGui::TextUnformatted("游戏内世界编辑器（LeviLamina Client），功能对齐 BedrockMap。");
     ImGui::Separator();
 
@@ -1082,14 +1082,23 @@ ImGui::TextWrapped(
             "各 NBT 编辑界面（树形 / SNBT）顶部都有该提示。"
         );
         ImGui::TextWrapped(
+            "v1.9.2 新增 / 修复：① 实体页性能：ID 归一化与图标尺寸查询改为 O(1) 映射（原 normalizeId 每行线性扫 1739 条并分配字符串），实体列表绘制耗时约 11.6 ms/帧 → 0.05 ms/帧，实体页帧率约 70 → 138 FPS（12 个实体，26.60 实测）；"
+            "② SNBT 文本自动按窗口宽度换行（安全位置断行，不拆 token/字符串；写入时去掉字符串外换行，字符串内保留），支持长 NBT 单行内容；"
+            "③ 物品栏弹窗尺寸随字号缩放（24 px 字号下不再裁切字段/按钮），tag 编辑区新增可拖拽分隔条（120–600 px，默认 260，双击恢复，保存 ui.json invTagHeight）；"
+            "④ 缺 Name / air 的占位条目按空槽位处理：不显示问号/∅、不计入「已用 N 格」，向该槽位添加物品时移除占位条目；空槽位与未知图标不再画「?」；"
+            "⑤ Ctrl+双击 ench：不存在时创建并加入 1 条附魔，已存在时向 ench 内追加 1 条（Compound 含 id/lvl 两个 Short，默认 id=0 保护 / lvl=1，不覆盖）；"
+            "⑥ 3D 模型方块与缺失物品改用 Minecraft Wiki 渲染图（铁砧 / 砂轮 / 附魔台 / 酿造台 / 铜傀儡像 / 箱子 / 旗帜 / 盾牌 / 木长矛 / 钻石鹦鹉螺盔甲 等，83 条 ID / 69 张 PNG，assets/renders/，CC BY-NC-SA 3.0）；"
+            "其余方块等轴测改为 52×60 真等轴测比例（高 60、宽 52）。"
+        );
+        ImGui::TextWrapped(
             "v1.9.1 新增：实体 / 方块信息显示游戏内头像与中文名（实体优先使用 Wiki Face 头像，未配头像回退全身图；中文名取内置表）；"
             "根标签行（导出片段 / 导入根标签——导入无名称 Compound 时需先填写标签名）；"
             "物品栏 / 末影箱快捷编辑（Inventory / EnderChestInventory 行旁按钮：游戏内物品图标、Slot 值、ID 自动补全、数量、元数据（Damage）、内嵌 tag 树、添加 / 删除 / 应用 / 重置）；"
-            "物品 / 实体 / 方块 ID 自动补全（图标 + 中文名，↑↓ 切换、Tab 确认、Enter / 鼠标点击套用）；空槽位用空集符号（圆加斜杠）表示。"
+            "物品 / 实体 / 方块 ID 自动补全（图标 + 中文名，↑↓ 切换、Tab 确认、Enter / 鼠标点击套用）；空槽位不显示占位符号（留空；缺 Name 的占位条目按空槽位处理并排除在已用格数外）。"
         );
         ImGui::TextWrapped(
             "注意：物品栏顶层的 Damage 是「元数据 / 数据值」（如羊毛颜色、药水类型、木头种类），不是耐久损坏值；损坏值在 tag 内的 Damage（Int，0 = 全新）。"
-            "编辑 tag 时，提示行里的 display / ench / Unbreakable / Damage 可分别悬停查看说明（悬停词会动画加粗并带下划线），按住 Ctrl 双击左键可快速把对应标签添加到 tag 根（已存在不覆盖，Ctrl+Z 可撤销）；空槽位没有 tag。"
+            "编辑 tag 时，提示行里的 display / ench / Unbreakable / Damage 可分别悬停查看说明（悬停词会动画加粗并带下划线），按住 Ctrl 双击左键可快速把对应标签添加到 tag 根（已存在不覆盖，Ctrl+Z 可撤销）；Ctrl+双击 ench 会创建 ench 或向其中追加含 id/lvl（Short）的附魔 Compound；空槽位没有 tag。"
         );
         ImGui::TextWrapped(
             "数值编辑：先鼠标点击数字输入框进入编辑（框内有焦点），再滚轮直接加减数值（Shift 加速：整数 ±10、浮点 ±1、十六进制 ±0x10）；"
@@ -1128,7 +1137,7 @@ ImGui::TextWrapped(
             "参考：bedrock-dev/BedrockMap（功能与格式）、bedrock-level（LevelDB / HSA / mcstructure 格式）、"
             "CoralFans-Dev/CoralMap（DX11 / ImGui 接入，CC0）、LeviLamina（加载器）；"
             "NBT 标签中文注解参考 Minecraft Wiki《基岩版存档格式》（实体格式 / 方块实体格式 / 物品格式）。"
-            "BediEditor 1.9.1，MIT 许可。"
+            "BediEditor 1.9.2，MIT 许可。"
         );
     }
 }

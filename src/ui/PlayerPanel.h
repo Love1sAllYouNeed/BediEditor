@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/NbtTreeView.h"
+#include "ui/SnbtEditor.h"
 
 #include <cstdint>
 
@@ -16,7 +17,7 @@ private:
     PlayerPanel() = default;
 
     NbtTreeView mTree;
-    char        mRawBuf[65536] = {};
+    SnbtEditor  mSnbt;
     uint64_t    mLoadedFor     = 0;
     uint64_t    mLoadedGen     = 0;
     uint64_t    mFrame         = 0;

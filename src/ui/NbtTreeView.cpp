@@ -1322,6 +1322,45 @@ bool NbtTreeView::quickAddTag(std::string const& name) {
         warn("尚未载入 NBT，无法添加 tag");
         return false;
     }
+    auto makeEnchEntry = []() {
+        CompoundTag e;
+        e.putShort("id", static_cast<short>(0));  // 0 = 保护（Protection）
+        e.putShort("lvl", static_cast<short>(1)); // 等级 1
+        return e;
+    };
+    // ench 特殊：不存在则创建含 1 条附魔的 List<Compound>；已存在则向其中再追加 1 条（不覆盖）
+    if (name == "ench") {
+        auto it = mRoot.mTags.find("ench");
+        if (it == mRoot.mTags.end()) {
+            ListTag list;
+            list.mType = Tag::Compound;
+            list.add(std::make_unique<CompoundTag>(makeEnchEntry()));
+            pushUndo("快速添加 ench");
+            mRoot["ench"] = CompoundTagVariant(std::move(list));
+            mBufs.clear();
+            pruneSelection();
+            markDirty();
+            info("已添加 tag「ench」并加入 1 条附魔（id=0 保护 / lvl=1；Ctrl+Z 可撤销）");
+            return true;
+        }
+        if (it->second.getId() != Tag::List) {
+            warn("tag 已包含「ench」但不是 List，未修改（可在树中手动编辑）");
+            return false;
+        }
+        ListTag& list = it->second.get<ListTag>();
+        if (list.mType != Tag::Compound && list.size() > 0) {
+            warn("tag 内「ench」的元素不是 Compound，未修改（可在树中手动编辑）");
+            return false;
+        }
+        pushUndo("快速添加 ench 条目");
+        list.mType = Tag::Compound;
+        list.add(std::make_unique<CompoundTag>(makeEnchEntry()));
+        mBufs.clear();
+        pruneSelection();
+        markDirty();
+        info("已向 ench 追加 1 条附魔（id=0 保护 / lvl=1；Ctrl+Z 可撤销）");
+        return true;
+    }
     if (mRoot.mTags.find(name) != mRoot.mTags.end()) {
         info("tag 已包含「" + name + "」（未覆盖；可在树中直接编辑）");
         return false;
@@ -1329,10 +1368,6 @@ bool NbtTreeView::quickAddTag(std::string const& name) {
     CompoundTagVariant value;
     if (name == "display") {
         value = CompoundTagVariant(CompoundTag{});
-    } else if (name == "ench") {
-        ListTag list;
-        list.mType = Tag::Compound;
-        value      = CompoundTagVariant(std::move(list));
     } else if (name == "Unbreakable") {
         ByteTag t{};
         t.data = 1;
@@ -1352,7 +1387,6 @@ bool NbtTreeView::quickAddTag(std::string const& name) {
     pruneSelection();
     markDirty();
     if (name == "display") info("已添加 tag「display」(Compound；Ctrl+Z 可撤销)");
-    else if (name == "ench") info("已添加 tag「ench」(List<Compound>；Ctrl+Z 可撤销)");
     else if (name == "Unbreakable") info("已添加 tag「Unbreakable」= 1 (Byte；Ctrl+Z 可撤销)");
     else info("已添加 tag「Damage」= 0 (Int；Ctrl+Z 可撤销)");
     return true;

@@ -39,6 +39,7 @@ struct UiSettings {
     int   descMode   = 1;                            // 页面描述：0=保留控件旁文字描述，1=精简（移入悬停提示）
     float biomeListHeight = 180.0f;                  // 群系列表高度（可在群系页拖动分隔条调整；80..600）
     float hsaListHeight   = 200.0f;                  // HSA 读取结果列表高度（可在区块页拖动分隔条调整；80..600）
+    float invTagHeight   = 260.0f;                    // 物品栏弹窗内 tag 编辑区高度（120..600；弹窗内拖拽分隔条调整）
     float cursorScale     = 1.0f;                    // 地图选区自绘光标缩放（0.50..2.00；设置页「地图光标」可调并实时预览）
     float defaultCursorScale = 1.0f;                 // 默认鼠标光标（箭头 / 文本 I 型 / 窗口缩放）缩放（0.50..2.00；设置页「默认光标」可调并实时预览）
     // ---- 经典页签布局（可拖动排序 / 拖出为新窗口；仅经典页签模式）----
@@ -67,6 +68,9 @@ public:
     static constexpr float kMaxBiomeListHeight = 600.0f;
     static constexpr float kMinHsaListHeight   = 80.0f;
     static constexpr float kMaxHsaListHeight   = 600.0f;
+    static constexpr float kMinInvTagHeight    = 120.0f;
+    static constexpr float kMaxInvTagHeight    = 600.0f;
+    static constexpr float kDefaultInvTagHeight = 260.0f;
     static constexpr float kMinCursorScale     = 0.5f;
     static constexpr float kMaxCursorScale     = 2.0f;
     static constexpr float kDefaultCursorScale = 1.0f;
