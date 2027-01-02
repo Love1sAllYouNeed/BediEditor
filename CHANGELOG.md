@@ -22,7 +22,7 @@
 
 - 主线 / 26.51 均构建通过；主线 DLL `43276762CBE853A6B4F5A3F33B720D9FC47742ABE966FD076AF97EE32E6500F7`（3,650,560 B），26.51 DLL `A3EB6B8CA19F87B16F08DDFB75F9C83A7BAB578C8579580788B5F4C5A5CBF237`（3,650,048 B）；两个 zip 均含 `BediEditor/assets/entities/`（135 PNG + ATTRIBUTION/COVERAGE）。
 - 测试副本 `BediT85` 已删；26.60 世界数 25；`witch`/`testFOR` 本体未改（测试仅内存修改、未写入世界）；26.60 `ui.json` 已恢复测试前用户布局（窗口 2290,255,880×1579 等；独立窗口/快捷键可能需重设）；测试截图/脚本清理。
-- 发布包：`BediEditor-v1.9.0-mc1.26.60-ll26.60.x.zip`（4,666,851 B，zip SHA-256 `7052ddd37295af454b8dcdbdaea4658ef139db5d774bf31568264249edf57fcb`）、`BediEditor-v1.9.0-mc1.26.51-ll26.51.9.zip`（4,667,706 B，zip SHA-256 `a84ac427f822a6d4fd923ac2f97d5529d52c4c859616e97c7d74928ff13281c8`）；详见 PUBLISH.md 与 release-notes-v1.9.0.md。
+- 发布包：`BediEditor-v1.9.0-mc1.26.60-ll26.60.x.zip`（4,666,851 B，zip SHA-256 `7052ddd37295af454b8dcdbdaea4658ef139db5d774bf31568264249edf57fcb`）、`BediEditor-v1.9.0-mc1.26.51-ll26.51.9.zip`（4,668,499 B，zip SHA-256 `35fbf69b72201f608bf7c69b26858ea76db24cd06a1e66e47c5cfb18cf4ba348`）；详见 PUBLISH.md 与 release-notes-v1.9.0.md。
 
 ## v1.8.1 — 2027-01-01（NBT 数值滚轮仅在点击进入编辑后生效，防止悬停滚动误改其它数值）
 
